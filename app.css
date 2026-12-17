@@ -189,3 +189,11 @@ button.danger { color: var(--bad); border-color: var(--bad); }
 .n-date-when { font-weight: 600; }
 .n-date-ctx { flex: 1 1 160px; color: var(--muted); min-width: 0; word-break: break-word; }
 .n-date button { margin: 0; }
+
+/* Ссылки в сообщениях, кнопки «Напомнить», проверка мозга */
+.msg .text a { color: inherit; text-decoration: underline; word-break: break-all; }
+.btn-row .hint { align-self: center; font-size: .8rem; }
+.eval-list { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.eval-row { padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); }
+.eval-row.bad { border-color: var(--bad); }
+.eval-row .hint { margin: 2px 0 0; word-break: break-word; }

@@ -75,7 +75,7 @@ async function api(body) {
   if (!READ_ONLY.has(body.action) && window.JarvisNotes) JarvisNotes.invalidate();
   return data;
 }
-const READ_ONLY = new Set(['ping', 'history', 'status', 'plans', 'notesList', 'notesTree', 'foldersAll', 'noteGet', 'noteSearch']);
+const READ_ONLY = new Set(['ping', 'history', 'status', 'plans', 'notesList', 'notesTree', 'foldersAll', 'noteGet', 'noteSearch', 'agentCases', 'agentEval']);
 
 // ---------- Вкладки ----------
 
@@ -101,13 +101,36 @@ function scrollDown() {
   m.scrollTop = m.scrollHeight;
 }
 
-/** Пузырь сообщения. Только textContent: текст никогда не вставляется как HTML. */
+/**
+ * Текст сообщения: только textContent, никогда как HTML. Ссылки http(s) становятся нажимаемыми
+ * (элемент <a> с адресом из текста, открывается в новой вкладке).
+ */
+function fillText(span, text) {
+  span.textContent = '';
+  const s = String(text || '');
+  const re = /https?:\/\/[^\s<>«»"']+[^\s<>«»"'.,;:!?)\]]/g;
+  let last = 0;
+  let m;
+  while ((m = re.exec(s))) {
+    if (m.index > last) span.appendChild(document.createTextNode(s.slice(last, m.index)));
+    const a = document.createElement('a');
+    a.href = m[0];
+    a.textContent = m[0];
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    span.appendChild(a);
+    last = m.index + m[0].length;
+  }
+  if (last < s.length) span.appendChild(document.createTextNode(s.slice(last)));
+}
+
+/** Пузырь сообщения. */
 function bubble(cls, text, meta) {
   const div = document.createElement('div');
   div.className = 'msg ' + cls;
   const t = document.createElement('span');
   t.className = 'text';
-  t.textContent = text;
+  fillText(t, text);
   div.appendChild(t);
   const m = document.createElement('span');
   m.className = 'meta';
@@ -230,7 +253,7 @@ async function deliver(body, me, bot) {
     const ms = performance.now() - t0;
     bot.classList.remove('pending');
     const reply = r.reply || r.error || r.message || 'Пустой ответ сервера.';
-    bot.querySelector('.text').textContent = JarvisPrivacy.restore(reply, getPersonal());
+    fillText(bot.querySelector('.text'), JarvisPrivacy.restore(reply, getPersonal()));
     const parts = [];
     if (r.model) parts.push(r.model);
     parts.push(fmtSec(ms) + (r.serverMs ? ' (сервер ' + fmtSec(r.serverMs) + ')' : ''));
@@ -240,7 +263,9 @@ async function deliver(body, me, bot) {
     if (fallback.length && r.ok) parts.push('не ответили: ' + fallback.join(', '));
     setMeta(bot, { status: r.status || (r.ok ? 'готово' : 'не получилось'), text: parts.join(' · ') });
     if (r.confirms && r.confirms.length) addConfirmCards(bot, r.confirms);
+    if (r.choices && r.choices.length && r.status === 'жду тебя') addChoices(bot, r.choices);
     if (r.actions && r.actions.length) addUndoButtons(bot, r.actions);
+    if (r.events && r.events.length === 1) addReminderButtons(bot, r.events[0]);
     addNoteExtras(bot, r);
     // Ответ разговора можно сохранить заметкой. Уходит текст сервера (с метками), а не показанный с личными данными.
     if (r.kind === 'chat' && r.ok && r.reply) addSaveToNote(bot, r.reply);
@@ -290,11 +315,57 @@ function showSideReply(r, t0) {
   return div;
 }
 
+/** Кнопки ответа под вопросом («Весь день», «Пропустить», варианты): нажатие отправляет текст кнопки. */
+function addChoices(div, choices) {
+  const row = document.createElement('div');
+  row.className = 'btn-row';
+  const buttons = choices.map((c) => {
+    const b = smallButton(c, /^пропустить$/i.test(c) ? 'secondary' : 'yes');
+    b.onclick = () => {
+      if (sending) return;
+      buttons.forEach((x) => { x.disabled = true; });
+      $('input').value = c;
+      sendMessage();
+    };
+    row.appendChild(b);
+    return b;
+  });
+  div.appendChild(row);
+}
+
+/** Под созданным событием без напоминания: «Напомнить за 15 мин / за час / за день». */
+function addReminderButtons(div, ev) {
+  const row = document.createElement('div');
+  row.className = 'btn-row';
+  row.appendChild(el('span', 'hint', '⏰ Напомнить:'));
+  const opts = [['за 15 мин', 15], ['за час', 60], ['за день', 1440]];
+  const buttons = opts.map(([label, min]) => {
+    const b = smallButton(label);
+    const requestId = crypto.randomUUID(); // повтор после сбоя связи не выполнится второй раз
+    b.onclick = async () => {
+      buttons.forEach((x) => { x.disabled = true; });
+      const t0 = performance.now();
+      try {
+        const r = await api({ action: 'eventReminder', requestId, id: ev.id, start: ev.start, minutes: min });
+        showSideReply(r, t0);
+        if (r.ok) { b.textContent = '✓ ' + label; return; }
+      } catch (err) {
+        bubble('local', 'Не получилось: ' + err.message);
+      }
+      buttons.forEach((x) => { x.disabled = false; });
+    };
+    row.appendChild(b);
+    return b;
+  });
+  div.appendChild(row);
+}
+
 function addUndoButtons(div, actions) {
   const row = document.createElement('div');
   row.className = 'btn-row';
-  actions.forEach((a) => {
-    const b = smallButton(actions.length > 1 && a.label ? 'Отменить: ' + a.label.split(',')[0] : 'Отменить');
+  actions.forEach((a, i) => {
+    // Несколько действий: у каждой кнопки своя подпись (в истории подписей нет — номер, как в ответе «1) … 2) …»).
+    const b = smallButton(actions.length > 1 ? (a.label ? 'Отменить: ' + a.label.split(',')[0] : 'Отменить ' + (i + 1)) : 'Отменить');
     b.onclick = async () => {
       b.disabled = true;
       const t0 = performance.now();
@@ -544,12 +615,62 @@ async function loadModels() {
     modelsState = r;
     orderDraft = { simple: r.routes.simple.slice(), complex: r.routes.complex.slice() };
     renderModels();
+    fillEvalModels();
     if (window.JarvisPlanner) JarvisPlanner.showPrimary(r.readPrimary);
   } catch (err) {
     out.textContent = err.message;
   }
 }
 $('status').onclick = loadModels;
+
+// ---------- Проверка мозга: набор типичных просьб ----------
+
+function fillEvalModels() {
+  const sel = $('eval-model');
+  const keep = sel.value;
+  sel.textContent = '';
+  sel.appendChild(el('option', '', 'По цепочке (как в чате)')).value = '';
+  modelsState.models.filter((m) => m.hasKey).forEach((m) => { sel.appendChild(el('option', '', m.label)).value = m.id; });
+  sel.value = keep;
+}
+
+$('eval-run').onclick = async () => {
+  const btn = $('eval-run');
+  const out = $('eval-out');
+  const model = $('eval-model').value;
+  btn.disabled = true;
+  out.textContent = 'Загружаю набор…';
+  try {
+    const list = await api({ action: 'agentCases' });
+    if (!list.ok) throw new Error(list.error || 'ошибка');
+    const total = list.cases.length;
+    const box = el('div', 'eval-list');
+    const head = el('p', 'hint', '');
+    out.textContent = '';
+    out.appendChild(head);
+    out.appendChild(box);
+    let good = 0;
+    let done = 0;
+    for (let from = 0; from < total; from += 5) {
+      head.textContent = 'Проверяю ' + (from + 1) + '–' + Math.min(from + 5, total) + ' из ' + total + '…';
+      const r = await api({ action: 'agentEval', from, count: 5, model });
+      if (!r.ok) throw new Error(r.error || 'ошибка');
+      r.results.forEach((x) => {
+        done++;
+        if (x.ok) good++;
+        const row = el('div', 'eval-row ' + (x.ok ? 'ok' : 'bad'));
+        row.appendChild(el('div', '', (x.ok ? '✅ ' : '❌ ') + x.text));
+        row.appendChild(el('div', 'hint', '→ ' + (x.got || 'нет ответа') + (x.detail ? ': ' + x.detail : '') +
+          (x.error ? ' (' + x.error + ')' : '') + ' · ' + (x.model || '') + ' · ' + fmtSec(x.ms) + (x.ok ? '' : ' · ждали: ' + x.expect.join(' или '))));
+        box.appendChild(row);
+      });
+    }
+    head.textContent = 'Верно ' + good + ' из ' + done + '.';
+  } catch (err) {
+    out.appendChild(el('p', 'hint', 'Не получилось: ' + err.message));
+  }
+  btn.disabled = false;
+};
 
 function modelState(m) {
   return !m.enabled ? 'выключена' : !m.hasKey ? 'нет ключа' : m.cooling ? 'пауза ~1 мин' : 'работает';

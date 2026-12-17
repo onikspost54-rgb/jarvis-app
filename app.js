@@ -81,6 +81,7 @@ function showTab(name) {
   if (name === 'chat') scrollDown();
   if (name === 'settings' && isConnected()) loadModels();
   if (window.JarvisPlanner) JarvisPlanner.onTab(name);
+  if (window.JarvisNotes) JarvisNotes.onTab(name);
 }
 document.querySelectorAll('.tabs button').forEach((b) => (b.onclick = () => showTab(b.dataset.tab)));
 
@@ -365,6 +366,7 @@ document.addEventListener('visibilitychange', () => {
   loadHistory();
   const active = document.querySelector('.tab.active');
   if (active && window.JarvisPlanner) JarvisPlanner.onTab(active.id.replace('tab-', ''));
+  if (active && window.JarvisNotes) JarvisNotes.onTab(active.id.replace('tab-', ''));
 });
 
 // ---------- Настройки: подключение ----------

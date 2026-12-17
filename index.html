@@ -97,7 +97,47 @@
       <p id="ev-msg" class="hint"></p>
     </form>
   </section>
-  <section id="tab-notes" class="tab"><p class="soon">Заметки и папки появятся в части 3.</p></section>
+  <!-- Заметки -->
+  <section id="tab-notes" class="tab">
+    <input id="n-search" type="search" placeholder="Поиск по заметкам" aria-label="Поиск по заметкам" autocomplete="off">
+    <div id="n-stamp" class="stamp"></div>
+    <div id="n-result"></div>
+    <div id="n-browse">
+      <div id="n-crumbs" class="crumbs"></div>
+      <div class="row">
+        <button id="n-new-note" type="button" data-needs-net>+ Заметка</button>
+        <button id="n-new-folder" type="button" class="secondary" data-needs-net>+ Папка</button>
+      </div>
+      <form id="n-folder-form" class="row folder-form" autocomplete="off" hidden>
+        <input id="n-folder-name" maxlength="80" placeholder="Название папки" aria-label="Название папки">
+        <button id="n-folder-ok" type="submit" data-needs-net>Создать</button>
+        <button id="n-folder-cancel" type="button" class="secondary">✕</button>
+      </form>
+      <div id="n-list" class="n-list"></div>
+      <div id="n-folder-actions" class="row" hidden>
+        <button id="n-rename" type="button" class="secondary" data-needs-net>Переименовать папку</button>
+        <button id="n-del-folder" type="button" class="secondary danger" data-needs-net>Удалить папку</button>
+      </div>
+    </div>
+    <form id="n-editor" class="card n-editor" autocomplete="off" hidden>
+      <input id="n-title" maxlength="80" placeholder="Название" aria-label="Название заметки">
+      <p id="n-where" class="hint"></p>
+      <textarea id="n-text" rows="14" placeholder="Текст заметки. Можно #теги." aria-label="Текст заметки"></textarea>
+      <div class="row">
+        <button type="submit" data-needs-net>Сохранить</button>
+        <button id="n-close" type="button" class="secondary">Закрыть</button>
+      </div>
+      <div id="n-note-actions">
+        <label for="n-move-to">Переместить в папку</label>
+        <div class="row">
+          <select id="n-move-to"></select>
+          <button id="n-move" type="button" class="secondary" data-needs-net>Переместить</button>
+        </div>
+        <button id="n-delete" type="button" class="secondary danger" data-needs-net>Удалить в корзину</button>
+      </div>
+      <p id="n-msg" class="hint"></p>
+    </form>
+  </section>
 
   <!-- Настройки -->
   <section id="tab-settings" class="tab">
@@ -164,5 +204,6 @@
 <script src="dates.js"></script>
 <script src="app.js"></script>
 <script src="planner.js"></script>
+<script src="notes.js"></script>
 </body>
 </html>

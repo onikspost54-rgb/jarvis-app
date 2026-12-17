@@ -474,4 +474,6 @@
   updateNet();
 
   window.JarvisPlanner = { onTab, showPrimary };
+  // Общие детали для экрана «Заметки» (notes.js).
+  window.JarvisUi = { el, safe, shown, canEdit, resultCard, when };
 })();

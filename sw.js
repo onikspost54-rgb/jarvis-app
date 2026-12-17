@@ -3,8 +3,8 @@
 // Запросы к Apps Script (другой адрес, POST) не трогает и не сохраняет.
 'use strict';
 
-const CACHE = 'jarvis-shell-v1';
-const SHELL = ['./', 'index.html', 'app.css', 'privacy.js', 'dates.js', 'app.js', 'planner.js'];
+const CACHE = 'jarvis-shell-v2';
+const SHELL = ['./', 'index.html', 'app.css', 'privacy.js', 'dates.js', 'app.js', 'planner.js', 'notes.js'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

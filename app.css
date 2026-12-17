@@ -134,3 +134,23 @@ button.link { background: transparent; color: var(--accent); width: auto; margin
 .confirm-q { flex: 1 1 100%; font-size: .9rem; }
 label.check { display: flex; gap: 10px; align-items: center; color: var(--fg); font-size: .95rem; cursor: pointer; }
 label.check input { width: 22px; height: 22px; margin: 0; padding: 0; accent-color: var(--accent); }
+
+/* ---------- «Заметки» ---------- */
+#n-search { margin-bottom: 6px; }
+.crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin: 4px 0; font-size: .9rem; color: var(--muted); }
+.crumb { padding: 2px 4px; font-size: .9rem; }
+.crumb.here { color: var(--fg); font-weight: 600; }
+.crumb-sep { color: var(--muted); }
+.n-list { margin: 10px 0; }
+.n-row { display: flex; gap: 10px; align-items: flex-start; width: 100%; margin: 0 0 6px; padding: 10px; border-radius: 10px; background: var(--card); color: var(--fg); border: 1px solid var(--line); text-align: left; }
+.n-ico { flex: none; }
+.n-name { flex: 1; min-width: 0; word-break: break-word; }
+.n-snip { display: block; font-size: .8rem; color: var(--muted); margin-top: 2px; }
+.n-sub { flex: none; font-size: .78rem; color: var(--muted); }
+.folder-form { margin-top: 8px; }
+.folder-form input { flex: 1; }
+.folder-form button { width: auto; margin: 0; }
+.n-editor textarea { margin-top: 8px; min-height: 40vh; resize: vertical; font-family: ui-monospace, Consolas, monospace; font-size: .92rem; }
+.n-editor .row select { flex: 1; }
+.n-editor .row button { flex: 0 0 auto; width: auto; }
+button.danger { color: var(--bad); border-color: var(--bad); }

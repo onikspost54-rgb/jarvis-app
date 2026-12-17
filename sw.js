@@ -1,10 +1,11 @@
-// Нужен, чтобы приложение открывалось без интернета и показывало сохранённые планы.
-// Сначала сеть (обновления приходят сразу), без сети сохранённая копия.
+// Нужен, чтобы приложение открывалось сразу и без интернета.
+// Файлы приложения берутся из сохранённой копии мгновенно, свежая версия скачивается в фоне
+// и действует со следующего открытия. Без сети работает сохранённая копия.
 // Запросы к Apps Script (другой адрес, POST) не трогает и не сохраняет.
 'use strict';
 
-const CACHE = 'jarvis-shell-v2';
-const SHELL = ['./', 'index.html', 'app.css', 'privacy.js', 'dates.js', 'app.js', 'planner.js', 'notes.js'];
+const CACHE = 'jarvis-shell-v3';
+const SHELL = ['./', 'index.html', 'app.css', 'privacy.js', 'dates.js', 'app.js', 'plans-store.js', 'planner.js', 'notes.js'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -19,15 +20,17 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
+  const fresh = fetch(req).then((res) => {
+    if (res.ok) {
+      const copy = res.clone();
+      caches.open(CACHE).then((c) => c.put(req, copy));
+    }
+    return res;
+  });
+  e.waitUntil(fresh.catch(() => null));
   e.respondWith(
-    fetch(req)
-      .then((res) => {
-        if (res.ok) {
-          const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put(req, copy));
-        }
-        return res;
-      })
-      .catch(() => caches.match(req, { ignoreSearch: true }).then((hit) => hit || caches.match('index.html')))
+    caches.match(req, { ignoreSearch: true }).then((hit) => hit || fresh)
+      .catch(() => caches.match('index.html'))
+      .then((res) => res || caches.match('index.html'))
   );
 });

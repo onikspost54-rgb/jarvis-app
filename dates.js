@@ -36,6 +36,19 @@
     return p.hour + ':' + p.minute;
   }
 
+  /** «2026-12-18», «17:00» по Вене → миллисекунды. */
+  function toMs(iso, hm) {
+    var want = Date.parse(iso + 'T' + hm + ':00Z');
+    var guess = want;
+    for (var i = 0; i < 3; i++) {
+      var p = parts(guess);
+      var local = Date.parse(p.year + '-' + p.month + '-' + p.day + 'T' + (p.hour === '24' ? '00' : p.hour) + ':' + p.minute + ':00Z');
+      if (local === want) break;
+      guess += want - local;
+    }
+    return guess;
+  }
+
   function utc(iso) {
     return Date.parse(iso + 'T12:00:00Z');
   }
@@ -136,7 +149,7 @@
   }
 
   return {
-    TZ: TZ, isoOf: isoOf, hmOf: hmOf, addDays: addDays, weekday: weekday, weekStart: weekStart,
+    TZ: TZ, isoOf: isoOf, hmOf: hmOf, toMs: toMs, addDays: addDays, weekday: weekday, weekStart: weekStart,
     monthStart: monthStart, addMonths: addMonths, monthGrid: monthGrid, dayLabel: dayLabel, dayShort: dayShort,
     rangeLabel: rangeLabel, monthLabel: monthLabel, timeText: timeText, byDay: byDay, normTime: normTime
   };

@@ -96,6 +96,11 @@ button.ev-row:hover { background: var(--bg); }
 .ev-title { min-width: 0; word-break: break-word; }
 .ev-tag { display: inline-block; margin-left: 6px; font-size: .7rem; color: var(--muted); border: 1px solid var(--line); border-radius: 6px; padding: 0 5px; }
 .ev-empty { color: var(--muted); padding: 2px 4px 6px; }
+/* Моё изменение: сразу на экране, пока сервер не ответил. */
+.ev-row.saving { opacity: .65; }
+.ev-tag.saving { color: var(--muted); border-style: dashed; }
+.ev-tag.ok { color: var(--ok); border-color: currentColor; }
+.task.saving { opacity: .65; }
 .task { display: flex; gap: 10px; align-items: flex-start; margin: 0; padding: 8px 2px; border-bottom: 1px solid var(--line); color: var(--fg); font-size: .95rem; cursor: pointer; }
 .task input { width: 22px; height: 22px; flex: none; margin: 1px 0 0; padding: 0; accent-color: var(--accent); }
 .task.done .task-text { text-decoration: line-through; color: var(--muted); }
@@ -127,6 +132,7 @@ button.link { background: transparent; color: var(--accent); width: auto; margin
 .mt { font-size: .66rem; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: var(--bg); border-radius: 4px; padding: 0 3px; }
 .mt.primary { color: var(--muted); }
 .mt.more { background: transparent; color: var(--muted); }
+.mt.saving { opacity: .6; font-style: italic; }
 .ev-form .row > div { flex: 1; min-width: 0; }
 .result { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
 .result-text { white-space: pre-wrap; word-break: break-word; flex: 1 1 100%; }

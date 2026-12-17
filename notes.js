@@ -19,9 +19,11 @@
   function cacheGet(key) {
     return cacheAll()[key] || null;
   }
-  function cachePut(key, data) {
+  /** req: когда начат запрос. Ответ на более ранний запрос не заменяет более новый. */
+  function cachePut(key, data, req) {
     const all = cacheAll();
-    all[key] = { at: new Date().toISOString(), data };
+    if (all[key] && all[key].req && req && all[key].req > req) return;
+    all[key] = { at: new Date().toISOString(), req: req || Date.now(), data };
     Object.keys(all).sort((a, b) => all[b].at.localeCompare(all[a].at)).slice(CACHE_MAX).forEach((k) => delete all[k]);
     try { localStorage.setItem(CACHE_KEY, JSON.stringify(all)); } catch { /* память заполнена */ }
   }
@@ -37,10 +39,11 @@
     if (!isConnected() || !navigator.onLine) {
       return { data: cached && cached.data, at: cached && cached.at, error: isConnected() ? 'нет интернета' : 'сначала подключитесь в «Настройках»' };
     }
+    const req = Date.now();
     try {
       const r = await api(body);
       if (!r.ok) return { error: (r.reply || r.error || 'ошибка').replace(/^не получилось: /, '') };
-      cachePut(key, r);
+      cachePut(key, r, req);
       return { data: r, at: new Date().toISOString(), fresh: true };
     } catch (err) {
       return { data: cached && cached.data, at: cached && cached.at, error: err.message };
@@ -62,12 +65,28 @@
 
   // ---------- Папка: список ----------
 
+  /** Папка: сразу сохранённый на устройстве список, свежий в фоне. Ответ для папки, из которой ушли, не рисуется. */
   async function loadFolder(id) {
     st.folderId = id || '';
+    const folderId = st.folderId;
+    const seq = ++st.searchSeq; // общий счётчик с поиском: на экране только последний открытый список
     showBrowse();
-    const res = await read({ action: 'notesList', folderId: st.folderId }, 'list:' + st.folderId);
+    const key = 'list:' + folderId;
+    const cached = cacheGet(key);
+    if (cached) {
+      st.crumbs = cached.data.crumbs || [];
+      renderCrumbs();
+      renderList(cached.data);
+      if (isConnected() && navigator.onLine) { $('n-stamp').className = 'stamp'; $('n-stamp').textContent = 'обновляю…'; }
+    } else {
+      $('n-list').textContent = '';
+      $('n-stamp').className = 'stamp';
+      $('n-stamp').textContent = 'Загружаю…';
+    }
+    const res = await read({ action: 'notesList', folderId }, key);
+    if (seq !== st.searchSeq || !$('n-editor').hidden) return;
     stamp(res);
-    if (!res.data) { $('n-list').textContent = ''; return; }
+    if (!res.data) { if (!cached) $('n-list').textContent = ''; return; }
     st.crumbs = res.data.crumbs || [];
     renderCrumbs();
     renderList(res.data);

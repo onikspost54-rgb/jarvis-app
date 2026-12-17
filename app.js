@@ -69,8 +69,11 @@ async function api(body) {
   try { data = JSON.parse(text); } catch { throw new Error('Сервер ответил не JSON (код ' + res.status + ').'); }
   if (data.error === 'forbidden') throw new Error('Ключ доступа не принят. Проверьте его в «Настройках».');
   rememberName(data.assistantName);
+  // Чат, заметки, «Отменить» могли поменять планы: сохранённые на устройстве перезапросим при следующем открытии.
+  if (!READ_ONLY.has(body.action) && window.JarvisPlanner) JarvisPlanner.invalidate();
   return data;
 }
+const READ_ONLY = new Set(['ping', 'history', 'status', 'plans', 'notesList', 'foldersAll', 'noteGet', 'noteSearch']);
 
 // ---------- Вкладки ----------
 
@@ -365,7 +368,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
   loadHistory();
   const active = document.querySelector('.tab.active');
-  if (active && window.JarvisPlanner) JarvisPlanner.onTab(active.id.replace('tab-', ''));
+  if (active && window.JarvisPlanner) JarvisPlanner.onTab(active.id.replace('tab-', ''), true);
   if (active && window.JarvisNotes) JarvisNotes.onTab(active.id.replace('tab-', ''));
 });
 

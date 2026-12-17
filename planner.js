@@ -6,50 +6,104 @@
 
 (function () {
   const D = JarvisDates;
-  const CACHE_KEY = 'jarvis.plans';
-  const CACHE_MAX = 10;
+  const S = JarvisPlansStore;
+  const DONE_SHOW_MS = 4000; // сколько видна пометка «готово» после ответа сервера
 
-  // ---------- Сохранённые планы на устройстве ----------
+  // ---------- Планы на устройстве: сразу показываем сохранённое, свежее грузим в фоне ----------
 
-  function cacheAll() {
-    try { return JSON.parse(localStorage.getItem(CACHE_KEY) || '{}'); } catch { return {}; }
-  }
-  function cacheGet(key) {
-    return cacheAll()[key] || null;
-  }
-  function cachePut(key, data) {
-    const all = cacheAll();
-    all[key] = { at: new Date().toISOString(), data };
-    const keys = Object.keys(all).sort((a, b) => all[b].at.localeCompare(all[a].at));
-    keys.slice(CACHE_MAX).forEach((k) => delete all[k]);
-    try { localStorage.setItem(CACHE_KEY, JSON.stringify(all)); } catch { /* память устройства заполнена: просто не сохраняем */ }
-  }
+  const store = S.create({ storage: localStorage, dates: D });
+  try { localStorage.removeItem('jarvis.plans'); } catch { /* старое хранилище до ускорения */ }
+  const inflight = []; // запросы в пути: {months, tasks, req}
+  let lastError = null;
 
   function when(iso) {
     return new Date(iso).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
   }
+  function hm(ms) {
+    return new Date(ms).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+  }
+  function curMonth() {
+    return S.monthOf(D.isoOf(Date.now()));
+  }
+  function around(m) {
+    return [S.addMonth(m, -1), m, S.addMonth(m, 1)];
+  }
+  function loadingMonth(m) {
+    return inflight.some((f) => f.months.includes(m));
+  }
 
-  /** Планы с сервера; без связи последние сохранённые. {data, at, fresh, error} */
-  async function fetchPlans(from, to, tasks) {
-    const key = from + '_' + to + (tasks ? '_t' : '');
-    const cached = cacheGet(key);
-    if (!isConnected()) return { data: cached && cached.data, at: cached && cached.at, error: 'сначала подключитесь в «Настройках»' };
-    if (!navigator.onLine) return { data: cached && cached.data, at: cached && cached.at, error: 'нет интернета' };
+  /** Один запрос за подряд идущие месяцы. Ответ ложится в память устройства, экран перерисовывается. */
+  async function request(months, tasks) {
+    if (!isConnected() || !navigator.onLine) {
+      lastError = isConnected() ? 'нет интернета' : 'сначала подключитесь в «Настройках»';
+      redraw();
+      return;
+    }
+    const [from, to] = S.rangeOf(months);
+    const f = { months, tasks: !!tasks, req: Date.now() };
+    inflight.push(f);
+    redraw();
     try {
       const r = await api({ action: 'plans', from, to, tasks: !!tasks });
       if (!r.ok) throw new Error(r.error || 'ошибка сервера');
-      cachePut(key, r);
-      return { data: r, at: new Date().toISOString(), fresh: true };
+      store.apply(r, f.req, months, !!tasks);
+      lastError = null;
     } catch (err) {
-      return { data: cached && cached.data, at: cached && cached.at, error: navigator.onLine ? err.message : 'нет интернета' };
+      lastError = navigator.onLine ? err.message : 'нет интернета';
+    } finally {
+      inflight.splice(inflight.indexOf(f), 1);
     }
+    redraw();
   }
 
-  function showStamp(el, res) {
-    el.className = 'stamp' + (res.fresh ? '' : ' old');
-    if (res.fresh) el.textContent = 'Обновлено в ' + new Date(res.at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
-    else if (res.data) el.textContent = 'Не обновлено: ' + res.error + '. Показано на ' + when(res.at) + '. Изменения сейчас не принимаются.';
-    else el.textContent = 'Не загружено: ' + res.error + '. Сохранённых планов на эти дни нет.';
+  /** Обновить в фоне устаревшие месяцы (force: все указанные). Ничего не ждёт. */
+  function refresh(months, opts) {
+    const o = opts || {};
+    let need = o.force ? months.slice() : months.filter((m) => store.isStale([m]));
+    const needTasks = !!o.tasks && (o.force || store.tasksStale());
+    if (!need.length && !needTasks) return;
+    if (!need.length) need = [curMonth()];
+    if (!o.force && inflight.some((f) => need.every((m) => f.months.includes(m)) && (!needTasks || f.tasks))) return;
+    S.runs(need).forEach((run, i) => request(run, needTasks && i === 0));
+  }
+
+  function redraw() {
+    const active = document.querySelector('.tab.active');
+    if (!active) return;
+    if (active.id === 'tab-today') drawToday();
+    if (active.id === 'tab-calendar') drawCalendar();
+  }
+
+  /** Строка над экраном: откуда данные и насколько свежие. */
+  function showStamp(elm, months, at) {
+    const missing = months.filter((m) => !store.has(m));
+    const loading = months.some(loadingMonth);
+    const offline = !isConnected() || !navigator.onLine;
+    let cls = 'stamp';
+    let text;
+    if (missing.length) {
+      if (loading) text = 'Загружаю…';
+      else { cls += ' old'; text = 'Не загружено: ' + (lastError || 'нет связи с сервером') + '. Сохранённых планов на эти дни нет.'; }
+    } else if (loading) {
+      text = 'Показано на ' + hm(at) + ', обновляю…';
+    } else if (lastError && store.isStale(months)) {
+      cls += ' old';
+      text = 'Не обновлено: ' + lastError + '. Показано на ' + when(at) + '.' + (offline ? ' Изменения сейчас не принимаются.' : '');
+    } else {
+      text = 'Обновлено в ' + hm(at);
+    }
+    elm.className = cls;
+    elm.textContent = text;
+  }
+
+  /** Пометка моего изменения: «сохраняется», потом «готово» (только после ответа сервера). */
+  function pendingTag(x) {
+    if (x.pending === 'saving') return el('span', 'ev-tag saving', 'сохраняется');
+    if (x.pending === 'done' && Date.now() - x.doneAt < DONE_SHOW_MS) return el('span', 'ev-tag ok', 'готово');
+    return null;
+  }
+  function hideDoneLater() {
+    setTimeout(redraw, DONE_SHOW_MS + 50);
   }
 
   /** Менять можно только со связью: без интернета изменения не принимаются. */
@@ -85,7 +139,9 @@
   }
 
   function eventRow(ev, dayIso, onPick) {
-    const row = el(onPick && ev.src === 'jarvis' ? 'button' : 'div', 'ev-row' + (ev.src === 'primary' ? ' primary' : ''));
+    // Пока изменение не подтверждено сервером и не перечитано, его нельзя править: нет настоящего номера события.
+    const editable = onPick && ev.src === 'jarvis' && !ev.pending;
+    const row = el(editable ? 'button' : 'div', 'ev-row' + (ev.src === 'primary' ? ' primary' : '') + (ev.pending === 'saving' ? ' saving' : ''));
     if (row.tagName === 'BUTTON') {
       row.type = 'button';
       row.onclick = () => onPick(ev);
@@ -95,6 +151,8 @@
     const t = el('span', 'ev-title', shown(ev.title.replace(/ \(основной календарь\)$/, '')));
     if (ev.recurring) t.appendChild(el('span', 'ev-tag', '↻'));
     if (ev.src === 'primary') t.appendChild(el('span', 'ev-tag', 'основной'));
+    const tag = pendingTag(ev);
+    if (tag) t.appendChild(tag);
     row.appendChild(t);
     return row;
   }
@@ -174,61 +232,71 @@
 
   // ---------- «Сегодня» ----------
 
-  let todayBusy = false;
-
-  async function loadToday() {
-    if (todayBusy) return;
-    todayBusy = true;
-    const today = D.isoOf(Date.now());
-    $('today-title').textContent = 'Сегодня, ' + D.dayLabel(today);
-    try {
-      const res = await fetchPlans(today, today, true);
-      showStamp($('today-stamp'), res);
-      renderToday(res.data, today);
-    } finally {
-      todayBusy = false;
-    }
+  /** Открыть «Сегодня»: сразу из памяти устройства, в фоне свежее (force: даже если только что обновляли). */
+  function loadToday(force) {
+    drawToday();
+    refresh([curMonth()], { tasks: true, force: !!force });
   }
 
-  function renderToday(data, today) {
+  function drawToday() {
+    const today = D.isoOf(Date.now());
+    $('today-title').textContent = 'Сегодня, ' + D.dayLabel(today);
+    const v = store.view(today, today);
+    const tk = store.tasks();
+    const months = [S.monthOf(today)];
+    const ats = [v.at, tk.at].filter((x) => x !== null);
+    showStamp($('today-stamp'), months, ats.length ? Math.min(...ats) : null);
+    renderToday(v.missing.length ? null : v, tk.list, today);
+  }
+
+  function msgTask(text, ok) {
+    $('task-msg').className = 'hint ' + (ok ? 'ok' : 'bad');
+    $('task-msg').textContent = text;
+  }
+
+  function renderToday(data, tasks, today) {
     const evBox = $('today-events');
     const tBox = $('today-tasks');
     evBox.textContent = '';
     tBox.textContent = '';
-    if (!data) return;
-    const events = D.byDay(data.events || [], today, today)[today];
-    const fromNotes = noteDatesByDay(data.noteDates)[today] || [];
-    if (!events.length && !fromNotes.length) evBox.appendChild(el('p', 'hint', 'В календаре на сегодня ничего нет.'));
-    events.forEach((ev) => evBox.appendChild(eventRow(ev, today)));
-    fromNotes.forEach((d) => evBox.appendChild(noteDateRow(d)));
-
-    const tasks = data.tasks || [];
+    if (data) {
+      const events = D.byDay(data.events || [], today, today)[today];
+      const fromNotes = noteDatesByDay(data.noteDates)[today] || [];
+      if (!events.length && !fromNotes.length) evBox.appendChild(el('p', 'hint', 'В календаре на сегодня ничего нет.'));
+      events.forEach((ev) => evBox.appendChild(eventRow(ev, today)));
+      fromNotes.forEach((d) => evBox.appendChild(noteDateRow(d)));
+    }
+    if (!tasks) return;
     if (!tasks.length) tBox.appendChild(el('p', 'hint', 'Задач нет. Добавьте ниже или напишите в чат: «задача: …».'));
     tasks.forEach((t) => {
-      const row = el('label', 'task' + (t.done ? ' done' : ''));
+      const row = el('label', 'task' + (t.done ? ' done' : '') + (t.pending === 'saving' ? ' saving' : ''));
       const box = el('input');
       box.type = 'checkbox';
       box.checked = t.done;
+      box.disabled = t.pending === 'saving' && String(t.id).indexOf('tmp-') === 0; // новую задачу отметить можно после сохранения
       box.onchange = async () => {
         if (!canEdit($('task-msg'))) { box.checked = !box.checked; return; }
-        box.disabled = true;
+        const done = box.checked;
+        // Сразу на экране с пометкой «сохраняется»; «готово» только после ответа сервера.
+        const key = store.setTask(t.id, done);
+        drawToday();
         try {
-          const r = await api({ action: 'setTask', id: t.id, done: box.checked });
+          const r = await api({ action: 'setTask', id: t.id, done });
           if (!r.ok) throw new Error(r.reply || r.error || 'ошибка');
-          t.done = r.task.done;
-          row.classList.toggle('done', t.done);
-          $('task-msg').className = 'hint ok';
-          $('task-msg').textContent = t.done ? 'Отмечено: сделано.' : 'Снова открыта.';
+          store.confirmTask(key, r.task);
+          msgTask('Готово: ' + (r.task.done ? 'отмечено, сделано.' : 'задача снова открыта.'), true);
+          hideDoneLater();
         } catch (err) {
-          box.checked = !box.checked;
-          $('task-msg').className = 'hint bad';
-          $('task-msg').textContent = 'Не получилось: ' + err.message;
+          store.dropTask(key);
+          msgTask('Не получилось: ' + err.message + '. Вернул как было.', false);
         }
-        box.disabled = false;
+        drawToday();
       };
       row.appendChild(box);
       const txt = el('span', 'task-text', shown(t.text));
       if (t.due) txt.appendChild(el('span', 'task-due' + (t.overdue ? ' late' : ''), (t.overdue ? 'просрочено: ' : 'срок: ') + D.dayShort(t.due)));
+      const tag = pendingTag(t);
+      if (tag) txt.appendChild(tag);
       row.appendChild(txt);
       tBox.appendChild(row);
     });
@@ -242,28 +310,32 @@
     if (!canEdit(msg)) return;
     const s = safe(raw, msg);
     if (!s.ok) return;
-    const btn = $('task-form').querySelector('button');
-    btn.disabled = true;
+    const due = $('task-due').value || '';
+    // Задача сразу в списке («сохраняется»); поле очищаем, при ошибке вернём текст обратно.
+    const key = store.addTask({ id: 'tmp-' + crypto.randomUUID(), text: s.text, due, done: false, overdue: false });
+    $('task-text').value = '';
+    $('task-due').value = '';
+    msg.textContent = '';
+    drawToday();
     try {
-      const r = await api({ action: 'addTask', requestId: crypto.randomUUID(), text: s.text, due: $('task-due').value || '' });
-      msg.className = 'hint ' + (r.ok ? 'ok' : 'bad');
-      msg.textContent = shown(r.reply || r.error || '');
-      if (r.ok) {
-        $('task-text').value = '';
-        $('task-due').value = '';
-        loadToday();
-      }
+      const r = await api({ action: 'addTask', requestId: crypto.randomUUID(), text: s.text, due });
+      if (!r.ok || !r.task) throw new Error((r.reply || r.error || 'ошибка').replace(/^не получилось: /, ''));
+      store.confirmTask(key, r.task);
+      msg.className = 'hint ok';
+      msg.textContent = shown(r.reply || 'готово');
+      hideDoneLater();
     } catch (err) {
+      store.dropTask(key);
+      if (!$('task-text').value) { $('task-text').value = raw; $('task-due').value = due; }
       msg.className = 'hint bad';
-      msg.textContent = 'Не получилось: ' + err.message + '. Задача могла не сохраниться: обновите экран.';
+      msg.textContent = 'Не получилось: ' + err.message + '. Вернул как было. Если связь пропала посреди сохранения, задача могла записаться: проверьте через минуту.';
     }
-    btn.disabled = false;
+    drawToday();
   };
 
   // ---------- «Календарь» ----------
 
-  const cal = { view: 'week', anchor: null, picked: null, events: [], noteDates: {}, from: '', to: '' };
-  let calSeq = 0;
+  const cal = { view: 'week', anchor: null, picked: null, events: [], noteDates: {}, from: '', to: '', missing: new Set() };
 
   function calRange() {
     if (cal.view === 'week') {
@@ -274,27 +346,45 @@
     return [g[0], g[41]];
   }
 
-  async function loadCalendar() {
+  /** Главный месяц экрана: для недели месяц её четверга. */
+  function calMainMonth() {
+    return S.monthOf(cal.view === 'week' ? D.addDays(cal.from, 3) : cal.anchor);
+  }
+
+  /** Открыть или пролистать «Календарь»: сразу из памяти устройства, в фоне свежее и месяц вперёд-назад. */
+  function loadCalendar(force) {
     if (!cal.anchor) cal.anchor = D.isoOf(Date.now());
     const [from, to] = calRange();
     cal.from = from;
     cal.to = to;
     $('cal-label').textContent = cal.view === 'week' ? D.rangeLabel(from, to) : D.monthLabel(D.monthStart(cal.anchor));
     document.querySelectorAll('.seg button').forEach((b) => b.classList.toggle('active', b.dataset.view === cal.view));
-    const seq = ++calSeq;
-    const res = await fetchPlans(from, to, false);
-    if (seq !== calSeq) return; // пока грузили, листнули дальше
-    showStamp($('cal-stamp'), res);
-    cal.events = (res.data && res.data.events) || [];
-    cal.noteDates = noteDatesByDay(res.data && res.data.noteDates);
-    renderCalendar(!!res.data);
+    drawCalendar();
+    // Нужные месяцы и по одному по бокам: следующее листание тоже без ожидания. Один запрос на кусок подряд.
+    const want = S.monthsOf(from, to).concat(around(calMainMonth()));
+    refresh(want, { force: !!force });
   }
 
-  function renderCalendar(hasData) {
+  /** После «Отменить» и «Да / Нет»: свежее с сервера. */
+  function reloadCalendar() {
+    loadCalendar(true);
+  }
+
+  function drawCalendar() {
+    if (!cal.from) return;
+    const months = S.monthsOf(cal.from, cal.to);
+    const v = store.view(cal.from, cal.to);
+    showStamp($('cal-stamp'), months, v.at);
+    cal.events = v.events;
+    cal.noteDates = noteDatesByDay(v.noteDates);
+    cal.missing = new Set(v.missing);
+    renderCalendar();
+  }
+
+  function renderCalendar() {
     const body = $('cal-body');
     body.textContent = '';
     $('cal-day').textContent = '';
-    if (!hasData) return;
     const today = D.isoOf(Date.now());
     const map = D.byDay(cal.events, cal.from, cal.to);
     if (cal.view === 'week') {
@@ -308,12 +398,12 @@
       const c = el('button', 'mc' + (iso.slice(0, 7) !== month ? ' out' : '') + (iso === today ? ' today' : '') + (iso === cal.picked ? ' picked' : ''));
       c.type = 'button';
       c.appendChild(el('span', 'mn', String(Number(iso.slice(8)))));
-      map[iso].slice(0, 2).forEach((ev) => c.appendChild(el('span', 'mt' + (ev.src === 'primary' ? ' primary' : ''), shown(ev.title.replace(/ \(основной календарь\)$/, '')))));
+      map[iso].slice(0, 2).forEach((ev) => c.appendChild(el('span', 'mt' + (ev.src === 'primary' ? ' primary' : '') + (ev.pending === 'saving' ? ' saving' : ''), shown(ev.title.replace(/ \(основной календарь\)$/, '')))));
       if (map[iso].length > 2) c.appendChild(el('span', 'mt more', '+' + (map[iso].length - 2)));
       if (cal.noteDates[iso]) c.appendChild(el('span', 'mt note', '📝 ' + cal.noteDates[iso].length));
       c.onclick = () => {
         cal.picked = iso;
-        renderCalendar(true);
+        renderCalendar();
       };
       grid.appendChild(c);
     });
@@ -331,7 +421,8 @@
     add.onclick = () => openForm('add', null, iso);
     h.appendChild(add);
     b.appendChild(h);
-    if (!events.length && !(fromNotes || []).length) b.appendChild(el('div', 'ev-empty', '—'));
+    if (cal.missing.has(S.monthOf(iso))) b.appendChild(el('div', 'ev-empty', loadingMonth(S.monthOf(iso)) ? 'загружаю…' : 'нет данных'));
+    else if (!events.length && !(fromNotes || []).length) b.appendChild(el('div', 'ev-empty', '—'));
     events.forEach((ev) => b.appendChild(eventRow(ev, iso, (x) => openForm('edit', x))));
     (fromNotes || []).forEach((d) => b.appendChild(noteDateRow(d)));
     return b;
@@ -434,22 +525,49 @@
     } else {
       body = { action: 'addEvent', requestId: crypto.randomUUID(), title: s.text, date, start, end, reminderMinutes };
     }
-    const btn = $('ev-submit');
-    btn.disabled = true;
-    msg.textContent = 'В работе…';
+
+    // Сразу на экране с пометкой «сохраняется». Время как поймёт сервер: конец раньше начала значит
+    // следующий день; без конца новое событие на час, изменённое сохраняет прежнюю длину.
+    const startMs = D.toMs(date, start);
+    let endMs;
+    if (end) {
+      endMs = D.toMs(date, end);
+      if (endMs <= startMs) endMs = D.toMs(D.addDays(date, 1), end);
+    } else {
+      endMs = startMs + (formMode === 'edit' ? Math.max(editing.end - editing.start, 60000) : 3600000);
+    }
+    const orig = formMode === 'edit' ? { id: editing.id, start: editing.start } : null;
+    const ev = {
+      id: 'tmp-' + body.requestId, title: s.text, start: startMs, end: endMs, allDay: false, src: 'jarvis',
+      recurring: formMode === 'edit' ? !!editing.recurring : false,
+      reminder: reminderMinutes === undefined ? (editing && editing.reminder) : reminderMinutes
+    };
+    let months = S.monthsOf(D.isoOf(startMs), D.isoOf(endMs - 1));
+    if (orig) months = months.concat(S.monthsOf(D.isoOf(editing.start), D.isoOf(Math.max(editing.end - 1, editing.start))));
+    const key = store.addPending(ev, orig, months);
+    $('ev-form').hidden = true;
+    msg.textContent = '';
+    $('cal-result').textContent = '';
+    if (cal.view === 'week' && (date < cal.from || date > cal.to)) cal.anchor = date;
+    loadCalendar();
+
     try {
       const r = await api(body);
-      msg.textContent = '';
-      resultCard($('cal-result'), r, loadCalendar);
-      if (r.ok) $('ev-form').hidden = true;
-      $('cal-result').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-      if (r.ok && cal.view === 'week' && (date < cal.from || date > cal.to)) cal.anchor = date;
-      loadCalendar();
+      if (r.ok && r.status === 'готово') {
+        store.confirm(key);
+        hideDoneLater();
+        refresh(months, { force: true }); // перечитать с сервера: настоящий номер события
+      } else {
+        store.drop(key); // не записано («не получилось» или ждёт «Да / Нет»): на экране как было
+      }
+      resultCard($('cal-result'), r, reloadCalendar);
     } catch (err) {
-      msg.className = 'hint bad';
-      msg.textContent = 'Не получилось: ' + err.message + '. Обновите экран и проверьте, не записалось ли.';
+      store.drop(key);
+      resultCard($('cal-result'), { ok: false, status: 'не получилось', reply: 'Не получилось: ' + err.message + '. На экране вернул как было. Если связь пропала посреди сохранения, событие могло записаться: проверьте через минуту.' }, reloadCalendar);
+      refresh(months, { force: true });
     }
-    btn.disabled = false;
+    drawCalendar();
+    $('cal-result').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   };
 
   // ---------- Настройки: основной календарь ----------
@@ -469,7 +587,8 @@
       showPrimary(r.readPrimary);
       msg.className = 'hint ok';
       msg.textContent = r.readPrimary ? 'Разрешено. События основного календаря видны на экранах с пометкой «основной».' : 'Выключено. Основной календарь больше не читается.';
-      localStorage.removeItem(CACHE_KEY); // сохранённые планы были с другим составом
+      store.clear(); // сохранённые планы были с другим составом
+      refresh(around(curMonth()), { tasks: true, force: true });
     } catch (err) {
       box.checked = !box.checked;
       msg.className = 'hint bad';
@@ -480,9 +599,10 @@
 
   // ---------- Связь с остальным приложением ----------
 
-  function onTab(name) {
-    if (name === 'today') loadToday();
-    if (name === 'calendar') loadCalendar();
+  /** force: вернулись в приложение или появилась связь, перезапросить даже свежее. */
+  function onTab(name, force) {
+    if (name === 'today') loadToday(force);
+    if (name === 'calendar') loadCalendar(force);
   }
 
   function updateNet() {
@@ -492,7 +612,7 @@
   window.addEventListener('online', () => {
     updateNet();
     const active = document.querySelector('.tab.active');
-    if (active) onTab(active.id.replace('tab-', ''));
+    if (active) onTab(active.id.replace('tab-', ''), true);
   });
   window.addEventListener('offline', updateNet);
   updateNet();
@@ -511,7 +631,10 @@
     (p.start ? $('ev-title') : $('ev-start')).focus({ preventScroll: true });
   }
 
-  window.JarvisPlanner = { onTab, showPrimary, addFromNote };
+  // При запуске одним запросом: прошлый, текущий и следующий месяц и задачи на сегодня.
+  if (isConnected()) refresh(around(curMonth()), { tasks: true });
+
+  window.JarvisPlanner = { onTab, showPrimary, addFromNote, invalidate: () => store.invalidate() };
   // Общие детали для экрана «Заметки» (notes.js).
   window.JarvisUi = { el, safe, shown, canEdit, resultCard, when };
 })();

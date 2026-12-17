@@ -197,3 +197,19 @@ button.danger { color: var(--bad); border-color: var(--bad); }
 .eval-row { padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); }
 .eval-row.bad { border-color: var(--bad); }
 .eval-row .hint { margin: 2px 0 0; word-break: break-word; }
+
+/* Поручения: варианты листаются вбок, карточка «как записаться» */
+.msg.wide { max-width: 100%; width: 100%; }
+.offer-list { display: flex; gap: 10px; overflow-x: auto; scroll-snap-type: x mandatory; padding: 8px 2px 6px; margin-top: 6px; -webkit-overflow-scrolling: touch; }
+.offer-card { flex: 0 0 82%; scroll-snap-align: start; display: flex; flex-direction: column; gap: 5px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); white-space: normal; }
+.offer-card > button { margin-top: auto; width: 100%; }
+.offer-num { font-size: .75rem; color: var(--muted); }
+.offer-name { font-weight: 600; font-size: 1.05rem; }
+.offer-rating { color: #f5b301; font-weight: 600; }
+.offer-reviews { font-style: italic; color: var(--muted); font-size: .9rem; }
+.offer-line { font-size: .9rem; }
+.offer-links { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 2px 0 4px; }
+.offer-hint { text-align: center; font-size: .78rem; color: var(--muted); }
+.prep { display: flex; flex-direction: column; gap: 6px; }
+.btn-link { display: inline-block; padding: 8px 12px; border-radius: 10px; background: var(--accent); color: #fff !important; text-decoration: none; font-size: .9rem; }
+.call-text { padding: 8px; border-radius: 8px; background: var(--bg); border: 1px dashed var(--line); font-size: .9rem; white-space: pre-wrap; user-select: text; }

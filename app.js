@@ -113,15 +113,29 @@ function fillText(span, text) {
   let m;
   while ((m = re.exec(s))) {
     if (m.index > last) span.appendChild(document.createTextNode(s.slice(last, m.index)));
-    const a = document.createElement('a');
-    a.href = m[0];
-    a.textContent = m[0];
-    a.target = '_blank';
-    a.rel = 'noopener noreferrer';
-    span.appendChild(a);
+    span.appendChild(linkEl(m[0]));
     last = m.index + m[0].length;
   }
   if (last < s.length) span.appendChild(document.createTextNode(s.slice(last)));
+}
+
+/** Короткая подпись ссылки: сайт без «www.» и «↗», вместо длинного адреса. */
+function linkLabel(url) {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '') + ' ↗';
+  } catch {
+    return url;
+  }
+}
+
+function linkEl(url, label) {
+  const a = document.createElement('a');
+  a.href = url;
+  a.textContent = label || linkLabel(url);
+  a.title = url;
+  a.target = '_blank';
+  a.rel = 'noopener noreferrer';
+  return a;
 }
 
 /** Пузырь сообщения. */
@@ -259,9 +273,18 @@ async function deliver(body, me, bot) {
     parts.push(fmtSec(ms) + (r.serverMs ? ' (сервер ' + fmtSec(r.serverMs) + ')' : ''));
     if (r.remainingRequests !== null && r.remainingRequests !== undefined) parts.push('осталось ' + r.remainingRequests + ' запросов сегодня');
     if (r.duplicate) parts.push('повтор, второй раз не выполнялось');
-    const fallback = (r.attempts || []).filter((a) => !a.ok).map((a) => a.model);
+    const fallback = (r.attempts || []).filter((a) => !a.ok).map((a) => a.model + ' (' + failReason(a.code) + ')');
     if (fallback.length && r.ok) parts.push('не ответили: ' + fallback.join(', '));
     setMeta(bot, { status: r.status || (r.ok ? 'готово' : 'не получилось'), text: parts.join(' · ') });
+    if (r.offer && r.offer.options && r.offer.options.length) {
+      // Варианты поручения: вопрос текстом, сами варианты карточками (текст с вариантами остаётся в истории).
+      fillText(bot.querySelector('.text'), r.offer.question);
+      addOffer(bot, r.offer);
+    }
+    if (r.prep) {
+      fillText(bot.querySelector('.text'), 'Как записаться: ' + r.prep.name);
+      addPrep(bot, r.prep);
+    }
     if (r.confirms && r.confirms.length) addConfirmCards(bot, r.confirms);
     if (r.choices && r.choices.length && r.status === 'жду тебя') addChoices(bot, r.choices);
     if (r.actions && r.actions.length) addUndoButtons(bot, r.actions);
@@ -294,6 +317,106 @@ async function deliver(body, me, bot) {
     $('send').disabled = false;
     scrollDown();
   }
+}
+
+/** Почему модель не ответила, коротко. */
+function failReason(code) {
+  if (code === 429) return 'лимит, пауза';
+  if (code === 503 || code === 502 || code === 500) return 'перегружена';
+  if (code === 'format') return 'неверный ответ';
+  if (code === 'timeout') return 'долго молчала';
+  if (code === 401 || code === 403) return 'ключ не принят';
+  if (code === 404) return 'модель не найдена';
+  return 'ошибка ' + code;
+}
+
+// ---------- Поручения: варианты карточками и «как записаться» ----------
+
+function sendChoice(text) {
+  if (sending) return false;
+  $('input').value = text;
+  sendMessage();
+  return true;
+}
+
+/** Варианты листаются вбок; у каждого оценка, отзывы, цена, адрес, ссылки и «Выбрать». */
+function addOffer(div, offer) {
+  div.classList.add('wide');
+  const list = el('div', 'offer-list');
+  const buttons = [];
+  offer.options.forEach((o, i) => {
+    const card = el('div', 'offer-card');
+    card.appendChild(el('div', 'offer-num', (i + 1) + ' из ' + offer.options.length));
+    card.appendChild(el('div', 'offer-name', o.name));
+    if (o.rating) card.appendChild(el('div', 'offer-rating', '★ ' + o.rating));
+    if (o.reviews) card.appendChild(el('div', 'offer-reviews', '«' + o.reviews + '»'));
+    if (o.price) card.appendChild(el('div', 'offer-line', '💶 ' + o.price));
+    if (o.address) card.appendChild(el('div', 'offer-line', '📍 ' + o.address));
+    if (o.details) card.appendChild(el('div', 'offer-line', 'ℹ️ ' + o.details));
+    if (o.phone) card.appendChild(el('div', 'offer-line', '📞 ' + o.phone));
+    const links = el('div', 'offer-links');
+    if (o.url) links.appendChild(linkEl(o.url, 'Сайт ↗'));
+    if (o.booking_url) links.appendChild(linkEl(o.booking_url, 'Запись онлайн ↗'));
+    if (!o.rating && !o.price) links.appendChild(el('span', 'hint', 'оценки и цены в найденном нет'));
+    card.appendChild(links);
+    const pick = smallButton('Выбрать', 'yes');
+    pick.onclick = () => {
+      if (sendChoice('Выбираю: ' + o.name)) buttons.forEach((b) => { b.disabled = true; });
+    };
+    buttons.push(pick);
+    card.appendChild(pick);
+    list.appendChild(card);
+  });
+  div.appendChild(list);
+  if (offer.options.length > 1) div.appendChild(el('div', 'hint offer-hint', '← листай варианты →'));
+}
+
+/** Выбранный вариант: запись онлайн, звонок, маршрут, текст звонка и «Я записался». */
+function addPrep(div, p) {
+  const card = el('div', 'confirm prep');
+  if (p.address) card.appendChild(el('div', 'offer-line', '📍 ' + p.address));
+  const row = el('div', 'btn-row');
+  const add = (label, url) => {
+    const a = linkEl(url, label);
+    a.className = 'btn-link';
+    row.appendChild(a);
+  };
+  if (p.booking_url) add('📅 Записаться онлайн', p.booking_url);
+  else if (p.url) add('🌐 Сайт', p.url);
+  if (p.phone) add('📞 Позвонить', 'tel:' + p.phone.replace(/[^\d+]/g, ''));
+  if (p.maps_url) add('🗺 Маршрут', p.maps_url);
+  card.appendChild(row);
+  if (p.call_text) {
+    // Личные данные подставляет устройство: на сервер они не уходили.
+    const text = JarvisPrivacy.restore(p.call_text, getPersonal());
+    card.appendChild(el('div', 'hint', 'Текст звонка (по-немецки):'));
+    card.appendChild(el('div', 'call-text', text));
+    const copy = smallButton('📋 Скопировать текст');
+    copy.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(text);
+        copy.textContent = '✓ Скопировано';
+      } catch {
+        copy.textContent = 'Не скопировалось: выдели текст вручную';
+      }
+    };
+    const r2 = el('div', 'btn-row');
+    r2.appendChild(copy);
+    card.appendChild(r2);
+  }
+  card.appendChild(el('div', 'hint', 'Записаться, пройти вход или капчу и оплатить можешь только ты. Потом нажми «Я записался» и допиши день и время.'));
+  const done = smallButton('✅ Я записался', 'yes');
+  done.onclick = () => {
+    const input = $('input');
+    input.value = 'Записался: ' + p.name + (p.address ? ', ' + p.address : '') + ', ';
+    autoGrow();
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+  };
+  const r3 = el('div', 'btn-row');
+  r3.appendChild(done);
+  card.appendChild(r3);
+  div.appendChild(card);
 }
 
 // ---------- Карточки «Да / Нет» и кнопка «Отменить» ----------

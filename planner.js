@@ -424,7 +424,11 @@
     b.appendChild(h);
     if (cal.missing.has(S.monthOf(iso))) b.appendChild(el('div', 'ev-empty', loadingMonth(S.monthOf(iso)) ? 'загружаю…' : 'нет данных'));
     else if (!events.length && !(fromNotes || []).length) b.appendChild(el('div', 'ev-empty', '—'));
-    events.forEach((ev) => b.appendChild(eventRow(ev, iso, (x) => openForm('edit', x))));
+    events.forEach((ev) => {
+      const row = eventRow(ev, iso, (x) => openForm('edit', x));
+      // Удалять можно только своё и уже сохранённое (у основного календаря и у «сохраняется» нет кнопки и свайпа).
+      b.appendChild(ev.src === 'jarvis' && !ev.pending ? swipeRow(row, ev) : row);
+    });
     (fromNotes || []).forEach((d) => b.appendChild(noteDateRow(d)));
     return b;
   }
@@ -505,17 +509,32 @@
   $('cal-add-open').onclick = () => openForm('add');
   $('ev-cancel').onclick = () => { $('ev-form').hidden = true; };
 
-  /** Удалить событие одной кнопкой: сразу «удаляется», после ответа сервера исчезает, при ошибке как было. «Отменить» вернёт. */
-  async function deleteEvent(series) {
-    const msg = $('ev-msg');
-    if (!editing || !canEdit(msg)) return;
-    const ev = editing;
+  // ---------- Удаление: кнопка 🗑 и свайп влево у каждого события, кнопки в форме ----------
+
+  let toastTimer = null;
+  function hideToast() {
+    clearTimeout(toastTimer);
+    $('toast').textContent = '';
+  }
+  /** Итог удаления внизу экрана (с «Отменить»), чтобы экран не прыгал наверх. «Готово» само скрывается через 10 с. */
+  function toast(r) {
+    const box = $('toast');
+    clearTimeout(toastTimer);
+    resultCard(box, r, () => { reloadCalendar(); toastTimer = setTimeout(() => { box.textContent = ''; }, 6000); });
+    if (r.status === 'готово') toastTimer = setTimeout(() => { box.textContent = ''; }, 10000);
+  }
+
+  /** Удалить событие: сразу «удаляется», после ответа сервера исчезает, при ошибке как было. «Отменить» вернёт. */
+  async function deleteEvent(ev, series) {
+    if (!ev || !canEdit($('ev-msg'))) {
+      if (ev) toast({ ok: false, status: 'не получилось', reply: $('ev-msg').textContent || 'Нет связи: удаление сейчас не принимается.' });
+      return;
+    }
     let months = S.monthsOf(D.isoOf(ev.start), D.isoOf(Math.max(ev.end - 1, ev.start)));
     if (series) months = months.concat(S.monthsOf(cal.from, cal.to), around(calMainMonth()));
     const key = store.addDelete({ id: ev.id, start: ev.start, series }, months);
-    $('ev-form').hidden = true;
-    msg.textContent = '';
-    $('cal-result').textContent = '';
+    if (editing && editing.id === ev.id && editing.start === ev.start) $('ev-form').hidden = true;
+    $('ev-msg').textContent = '';
     drawCalendar();
     try {
       const r = await api({ action: 'deleteEvent', requestId: crypto.randomUUID(), id: ev.id, start: ev.start, scope: series ? 'series' : 'one' });
@@ -525,17 +544,77 @@
       } else {
         store.drop(key); // не удалено («не получилось» или ждёт «Да / Нет»): на экране как было
       }
-      resultCard($('cal-result'), r, reloadCalendar);
+      toast(r);
     } catch (err) {
       store.drop(key);
-      resultCard($('cal-result'), { ok: false, status: 'не получилось', reply: 'Не получилось: ' + err.message + '. На экране вернул как было. Если связь пропала посреди удаления, событие могло удалиться: проверьте через минуту.' }, reloadCalendar);
+      toast({ ok: false, status: 'не получилось', reply: 'Не получилось: ' + err.message + '. На экране вернул как было. Если связь пропала посреди удаления, событие могло удалиться: проверьте через минуту.' });
       refresh(months, { force: true });
     }
     drawCalendar();
-    $('cal-result').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
-  $('ev-del').onclick = () => deleteEvent(false);
-  $('ev-del-series').onclick = () => deleteEvent(true);
+  $('ev-del').onclick = () => deleteEvent(editing, false);
+  $('ev-del-series').onclick = () => deleteEvent(editing, true);
+
+  /**
+   * Строка события с удалением: кнопка 🗑 справа и свайп влево (дальше трети ширины — удалить, меньше — вернуть на место).
+   * Каждое событие удаляется отдельно; у повтора серии удаляется только этот день.
+   */
+  function swipeRow(row, ev) {
+    const wrap = el('div', 'ev-wrap');
+    wrap.appendChild(el('div', 'ev-swipe-bg', 'Удалить'));
+    const front = el('div', 'ev-front');
+    front.appendChild(row);
+    const del = el('button', 'ev-del', '🗑');
+    del.type = 'button';
+    del.title = ev.recurring ? 'Удалить этот повтор' : 'Удалить';
+    del.setAttribute('aria-label', del.title + ': ' + shown(ev.title));
+    del.onclick = (e) => { e.stopPropagation(); hideToast(); deleteEvent(ev, false); };
+    front.appendChild(del);
+    wrap.appendChild(front);
+
+    let x0 = 0;
+    let y0 = 0;
+    let dx = 0;
+    let mode = ''; // '' ещё не ясно, 'swipe' тянем вбок, 'scroll' листаем экран
+    let swiped = false;
+    front.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      x0 = e.clientX; y0 = e.clientY; dx = 0; mode = '';
+      hideToast(); // итог прошлого удаления не должен закрывать строки
+      front.style.transition = 'none';
+    });
+    front.addEventListener('pointermove', (e) => {
+      if (!x0 && !y0) return;
+      const mx = e.clientX - x0;
+      const my = e.clientY - y0;
+      if (!mode && (Math.abs(mx) > 10 || Math.abs(my) > 10)) mode = Math.abs(mx) > Math.abs(my) && mx < 0 ? 'swipe' : 'scroll';
+      if (mode !== 'swipe') return;
+      if (front.setPointerCapture && !front.hasPointerCapture(e.pointerId)) front.setPointerCapture(e.pointerId);
+      dx = Math.min(0, mx);
+      front.style.transform = 'translateX(' + dx + 'px)';
+      wrap.classList.toggle('armed', -dx > front.offsetWidth / 3);
+    });
+    const end = () => {
+      front.style.transition = '';
+      if (mode === 'swipe') {
+        swiped = true;
+        setTimeout(() => { swiped = false; }, 400);
+        if (-dx > front.offsetWidth / 3) {
+          front.style.transform = 'translateX(-100%)';
+          setTimeout(() => deleteEvent(ev, false), 150);
+        } else {
+          front.style.transform = '';
+          wrap.classList.remove('armed');
+        }
+      }
+      x0 = 0; y0 = 0; mode = '';
+    };
+    front.addEventListener('pointerup', end);
+    front.addEventListener('pointercancel', () => { mode = mode === 'swipe' ? 'swipe' : ''; dx = 0; end(); });
+    // После свайпа палец отпускается над строкой: это не нажатие «Изменить».
+    front.addEventListener('click', (e) => { if (swiped) { e.stopPropagation(); e.preventDefault(); } }, true);
+    return wrap;
+  }
 
   $('ev-form').onsubmit = async (e) => {
     e.preventDefault();

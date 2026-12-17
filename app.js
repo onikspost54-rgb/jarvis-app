@@ -574,7 +574,27 @@ async function saveOrder() {
 // ---------- Старт ----------
 
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('sw.js').catch(() => { /* без него работает, но не откроется без интернета */ });
+  const hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => { /* без него работает, но не откроется без интернета */ });
+  // Новая версия приложения скачана в фоне: предложить обновить. Сами не перезагружаем: можно потерять набранный текст.
+  navigator.serviceWorker.addEventListener('message', (e) => { if (e.data && e.data.type === 'jarvis-update') showUpdateBar(); });
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController) showUpdateBar(); });
+  // Сверить файлы приложения с сайтом: при открытии и при возвращении в приложение.
+  const checkUpdate = () => { if (navigator.onLine && navigator.serviceWorker.controller) navigator.serviceWorker.controller.postMessage({ type: 'jarvis-check' }); };
+  window.addEventListener('load', checkUpdate);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkUpdate(); });
+}
+
+function showUpdateBar() {
+  if ($('update-bar')) return;
+  const bar = el('div', 'update-bar');
+  bar.id = 'update-bar';
+  bar.appendChild(el('span', '', 'Есть новая версия приложения.'));
+  const b = el('button', '', 'Обновить');
+  b.type = 'button';
+  b.onclick = () => location.reload();
+  bar.appendChild(b);
+  document.body.appendChild(bar);
 }
 
 applyName(localStorage.getItem(LS.name));

@@ -71,9 +71,11 @@ async function api(body) {
   rememberName(data.assistantName);
   // Чат, заметки, «Отменить» могли поменять планы: сохранённые на устройстве перезапросим при следующем открытии.
   if (!READ_ONLY.has(body.action) && window.JarvisPlanner) JarvisPlanner.invalidate();
+  // То же для заметок: чат и «Отменить» могли их поменять.
+  if (!READ_ONLY.has(body.action) && window.JarvisNotes) JarvisNotes.invalidate();
   return data;
 }
-const READ_ONLY = new Set(['ping', 'history', 'status', 'plans', 'notesList', 'foldersAll', 'noteGet', 'noteSearch']);
+const READ_ONLY = new Set(['ping', 'history', 'status', 'plans', 'notesList', 'notesTree', 'foldersAll', 'noteGet', 'noteSearch']);
 
 // ---------- Вкладки ----------
 
@@ -369,7 +371,7 @@ document.addEventListener('visibilitychange', () => {
   loadHistory();
   const active = document.querySelector('.tab.active');
   if (active && window.JarvisPlanner) JarvisPlanner.onTab(active.id.replace('tab-', ''), true);
-  if (active && window.JarvisNotes) JarvisNotes.onTab(active.id.replace('tab-', ''));
+  if (active && window.JarvisNotes) JarvisNotes.onTab(active.id.replace('tab-', ''), true);
 });
 
 // ---------- Настройки: подключение ----------

@@ -5,8 +5,8 @@
 // Без сети работает сохранённая копия. Запросы к Apps Script (другой адрес, POST) не трогает и не сохраняет.
 'use strict';
 
-const CACHE = 'jarvis-shell-v4';
-const SHELL = ['./', 'index.html', 'app.css', 'privacy.js', 'dates.js', 'app.js', 'plans-store.js', 'planner.js', 'notes.js'];
+const CACHE = 'jarvis-shell-v5';
+const SHELL = ['./', 'index.html', 'app.css', 'privacy.js', 'dates.js', 'app.js', 'plans-store.js', 'planner.js', 'notes-store.js', 'notes.js'];
 
 self.addEventListener('install', (e) => {
   // cache: 'reload': при установке брать файлы с сайта, а не из кеша браузера (иначе можно сохранить старые).

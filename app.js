@@ -73,6 +73,7 @@ function showTab(name) {
   document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
   $('title').textContent = TITLES[name];
   if (name === 'chat') scrollDown();
+  if (name === 'settings' && isConnected()) loadModels();
 }
 document.querySelectorAll('.tabs button').forEach((b) => (b.onclick = () => showTab(b.dataset.tab)));
 
@@ -331,46 +332,147 @@ function probe() {
 $('probe').addEventListener('input', probe);
 
 // ---------- Настройки: модели ----------
+// Включение и порядок моделей записываются в Таблицу (лист «Модели» и «Настройки»).
 
-$('status').onclick = async () => {
+let modelsState = null; // последний ответ сервера
+let orderDraft = null; // порядок, который правят стрелками, до сохранения
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+async function loadModels() {
   const out = $('status-out');
-  out.textContent = 'Загружаю…';
+  if (!modelsState) out.textContent = 'Загружаю…';
   try {
     const r = await api({ action: 'status' });
     if (!r.ok) throw new Error(r.error || 'ошибка');
-    out.textContent = '';
-    const order = document.createElement('p');
-    order.className = 'hint';
-    order.textContent = 'Простое: ' + r.routes.simple.join(' → ') + '\nСложное: ' + r.routes.complex.join(' → ');
-    order.style.whiteSpace = 'pre-wrap';
-    out.appendChild(order);
-    const table = document.createElement('table');
-    const head = table.insertRow();
-    ['Модель', 'Состояние', 'Сегодня', 'Осталось'].forEach((h) => {
-      const th = document.createElement('th');
-      th.textContent = h;
-      head.appendChild(th);
-    });
-    r.models.forEach((m) => {
-      const row = table.insertRow();
-      const state = !m.enabled ? 'выключена' : !m.hasKey ? 'нет ключа' : m.cooling ? 'пауза' : 'работает';
-      const today = m.requests + (m.requestsPerDay ? ' из ' + m.requestsPerDay : '') + ' запр.' +
-        (m.tokens ? ', ' + m.tokens + ' ток.' : '') + (m.errors ? ', ошибок ' + m.errors : '');
-      [m.id + '\n' + m.label, state, today, m.remainingRequests === null ? '—' : String(m.remainingRequests)].forEach((v) => {
-        const td = row.insertCell();
-        td.textContent = v;
-        td.style.whiteSpace = 'pre-wrap';
-      });
-    });
-    out.appendChild(table);
-    const d = document.createElement('p');
-    d.className = 'hint';
-    d.textContent = 'Расход за ' + r.date + ' (по дню в Вене).';
-    out.appendChild(d);
+    modelsState = r;
+    orderDraft = { simple: r.routes.simple.slice(), complex: r.routes.complex.slice() };
+    renderModels();
   } catch (err) {
     out.textContent = err.message;
   }
-};
+}
+$('status').onclick = loadModels;
+
+function modelState(m) {
+  return !m.enabled ? 'выключена' : !m.hasKey ? 'нет ключа' : m.cooling ? 'пауза ~1 мин' : 'работает';
+}
+
+function renderModels() {
+  const r = modelsState;
+  const out = $('status-out');
+  out.textContent = '';
+
+  // Список моделей с переключателями.
+  const list = el('div', 'models');
+  r.models.forEach((m) => {
+    const row = el('label', 'model-row' + (m.enabled ? '' : ' off'));
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.checked = m.enabled;
+    box.onchange = () => toggleModel(m.id, box.checked, box);
+    row.appendChild(box);
+    const info = el('span', 'model-info');
+    info.appendChild(el('b', '', m.id));
+    info.appendChild(el('span', 'model-sub', m.label));
+    const today = 'сегодня ' + m.requests + (m.requestsPerDay ? ' из ' + m.requestsPerDay : '') + ' запр.' +
+      (m.remainingRequests !== null ? ', осталось ' + m.remainingRequests : '') + (m.errors ? ', ошибок ' + m.errors : '');
+    info.appendChild(el('span', 'model-sub', modelState(m) + ' · ' + today));
+    row.appendChild(info);
+    list.appendChild(row);
+  });
+  out.appendChild(list);
+
+  // Порядок для простых и сложных просьб.
+  [['simple', 'Порядок для простых просьб (записать, перенести, запомнить)'], ['complex', 'Порядок для сложных просьб (сравнить, спланировать, найти, написать)']].forEach(([route, title]) => {
+    out.appendChild(el('h3', '', title));
+    const ol = el('ol', 'order');
+    orderDraft[route].forEach((id, i) => {
+      const m = r.models.find((x) => x.id === id);
+      const li = el('li', m && m.enabled && m.hasKey ? '' : 'off');
+      li.appendChild(el('span', 'order-id', id + (m ? (m.enabled ? (m.hasKey ? '' : ' (нет ключа)') : ' (выключена)') : ' (нет в Таблице)')));
+      const up = el('button', 'secondary arrow', '↑');
+      up.type = 'button';
+      up.disabled = i === 0;
+      up.setAttribute('aria-label', 'Выше');
+      up.onclick = () => moveModel(route, i, -1);
+      const down = el('button', 'secondary arrow', '↓');
+      down.type = 'button';
+      down.disabled = i === orderDraft[route].length - 1;
+      down.setAttribute('aria-label', 'Ниже');
+      down.onclick = () => moveModel(route, i, 1);
+      li.appendChild(up);
+      li.appendChild(down);
+      ol.appendChild(li);
+    });
+    out.appendChild(ol);
+  });
+
+  const changed = ['simple', 'complex'].some((k) => orderDraft[k].join() !== r.routes[k].join());
+  const save = el('button', '', 'Сохранить порядок');
+  save.type = 'button';
+  save.disabled = !changed;
+  save.onclick = saveOrder;
+  out.appendChild(save);
+  if (changed) {
+    const reset = el('button', 'secondary', 'Отменить изменения порядка');
+    reset.type = 'button';
+    reset.onclick = () => { orderDraft = { simple: r.routes.simple.slice(), complex: r.routes.complex.slice() }; renderModels(); };
+    out.appendChild(reset);
+  }
+  out.appendChild(el('p', 'hint', 'Расход за ' + r.date + ' (по дню в Вене). Изменения сразу записываются в Таблицу и действуют со следующего сообщения.'));
+  const msg = el('p', 'hint');
+  msg.id = 'models-msg';
+  out.appendChild(msg);
+}
+
+function modelsMsg(text, ok) {
+  const m = $('models-msg');
+  if (m) { m.className = 'hint ' + (ok ? 'ok' : 'bad'); m.textContent = text; }
+}
+
+function moveModel(route, i, dir) {
+  const a = orderDraft[route];
+  const j = i + dir;
+  if (j < 0 || j >= a.length) return;
+  [a[i], a[j]] = [a[j], a[i]];
+  renderModels();
+}
+
+async function toggleModel(id, enabled, box) {
+  box.disabled = true;
+  try {
+    const r = await api({ action: 'setModels', enabled: { [id]: enabled } });
+    if (!r.ok) throw new Error(r.error || 'ошибка');
+    const draft = orderDraft;
+    modelsState = r;
+    orderDraft = draft; // несохранённый порядок не теряем
+    renderModels();
+    modelsMsg(id + (enabled ? ' включена.' : ' выключена.'), true);
+  } catch (err) {
+    box.checked = !enabled;
+    box.disabled = false;
+    modelsMsg('Не получилось: ' + err.message, false);
+  }
+}
+
+async function saveOrder() {
+  try {
+    const r = await api({ action: 'setModels', routes: orderDraft });
+    if (!r.ok) throw new Error(r.error || 'ошибка');
+    modelsState = r;
+    orderDraft = { simple: r.routes.simple.slice(), complex: r.routes.complex.slice() };
+    renderModels();
+    modelsMsg('Порядок сохранён.', true);
+  } catch (err) {
+    modelsMsg('Не получилось: ' + err.message, false);
+  }
+}
 
 // ---------- Старт ----------
 

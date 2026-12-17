@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Джарвис: прототип</title>
+<style>
+  :root { color-scheme: light dark; --gap: 12px; }
+  body { font: 16px/1.45 system-ui, sans-serif; max-width: 640px; margin: 0 auto; padding: 16px; }
+  h1 { font-size: 1.3rem; margin: 0 0 var(--gap); }
+  h2 { font-size: 1.05rem; margin: 24px 0 8px; }
+  label { display: block; font-size: .9rem; margin: 8px 0 4px; }
+  input, textarea, button { font: inherit; width: 100%; box-sizing: border-box; padding: 10px; border-radius: 8px; border: 1px solid #8888; }
+  button { cursor: pointer; margin-top: 8px; background: #2563eb; color: #fff; border: 0; }
+  button.secondary { background: transparent; color: inherit; border: 1px solid #8888; }
+  button:disabled { opacity: .5; }
+  pre { white-space: pre-wrap; word-break: break-word; background: #8881; padding: 10px; border-radius: 8px; font-size: .85rem; }
+  .time { font-weight: 600; }
+</style>
+</head>
+<body>
+<h1>Джарвис: прототип</h1>
+
+<h2>Подключение</h2>
+<label for="url">Адрес веб-приложения Apps Script (…/exec)</label>
+<input id="url" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off">
+<label for="key">Ключ доступа</label>
+<input id="key" type="password" autocomplete="off">
+<button class="secondary" id="save">Сохранить на этом устройстве</button>
+
+<h2>1. Связь с сервером</h2>
+<button id="ping">Проверка связи</button>
+
+<h2>4. Модели</h2>
+<button id="models">Проверить Groq и Gemini</button>
+
+<h2>2. Событие из фразы</h2>
+<label for="text">Фраза</label>
+<textarea id="text" rows="2">смена в пятницу с 17 до 23, напомни за час</textarea>
+<button id="event">Создать событие</button>
+<button class="secondary" id="repeat" disabled>Отправить тот же запрос ещё раз</button>
+
+<h2>Результат</h2>
+<p class="time" id="time"></p>
+<pre id="out">Здесь появится ответ.</pre>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  $('url').value = localStorage.getItem('jarvis.url') || '';
+  $('key').value = localStorage.getItem('jarvis.key') || '';
+
+  $('save').onclick = () => {
+    localStorage.setItem('jarvis.url', $('url').value.trim());
+    localStorage.setItem('jarvis.key', $('key').value.trim());
+    show('Сохранено на этом устройстве.', null);
+  };
+
+  let lastEvent = null;
+
+  function show(text, ms) {
+    $('out').textContent = text;
+    $('time').textContent = ms == null ? '' : 'Время от нажатия до ответа: ' + (ms / 1000).toFixed(1) + ' с';
+  }
+
+  async function send(body) {
+    const url = $('url').value.trim();
+    const key = $('key').value.trim();
+    if (!url || !key) { show('Сначала заполните адрес и ключ.', null); return; }
+    document.querySelectorAll('button').forEach((b) => (b.disabled = true));
+    show('В работе…', null);
+    const t0 = performance.now();
+    try {
+      // text/plain, чтобы браузер не делал preflight-запрос (Apps Script его не поддерживает).
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ ...body, key }),
+        redirect: 'follow'
+      });
+      const text = await res.text();
+      const ms = performance.now() - t0;
+      let data;
+      try { data = JSON.parse(text); } catch { show('Сервер ответил не JSON (код ' + res.status + '):\n' + text.slice(0, 500), ms); return; }
+      show(JSON.stringify(data, null, 2), ms);
+    } catch (err) {
+      show('Не получилось: ' + err.message, performance.now() - t0);
+    } finally {
+      document.querySelectorAll('button').forEach((b) => (b.disabled = false));
+      $('repeat').disabled = !lastEvent;
+    }
+  }
+
+  $('ping').onclick = () => send({ action: 'ping' });
+  $('models').onclick = () => send({ action: 'models' });
+  $('event').onclick = () => {
+    lastEvent = { action: 'event', text: $('text').value, requestId: crypto.randomUUID() };
+    send(lastEvent);
+  };
+  $('repeat').onclick = () => lastEvent && send(lastEvent);
+</script>
+</body>
+</html>

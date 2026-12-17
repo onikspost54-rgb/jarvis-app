@@ -34,14 +34,14 @@ main { flex: 1; overflow: hidden; max-width: 760px; width: 100%; margin: 0 auto;
 .msg .meta { display: block; margin-top: 4px; font-size: .75rem; opacity: .75; white-space: normal; }
 .msg.me .meta { text-align: right; }
 .badge { display: inline-block; padding: 0 6px; border-radius: 6px; font-size: .72rem; margin-right: 4px; border: 1px solid currentColor; }
-.badge.ok { color: var(--ok); } .badge.bad { color: var(--bad); } .badge.work { color: var(--muted); }
+.badge.ok { color: var(--ok); } .badge.wait { color: var(--accent); } .badge.bad { color: var(--bad); } .badge.work { color: var(--muted); }
 .msg.pending .text::after { content: '…'; animation: blink 1s infinite; }
 @keyframes blink { 50% { opacity: .2; } }
 .msg button.retry { margin-top: 6px; padding: 4px 10px; font-size: .85rem; width: auto; }
 .day-sep { align-self: center; font-size: .75rem; color: var(--muted); margin: 6px 0; }
 
 .composer { display: flex; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--line); background: var(--card); }
-.composer textarea { flex: 1; width: auto; min-width: 0; resize: none; max-height: 160px; }
+.composer textarea { overflow-y: hidden; flex: 1; width: auto; min-width: 0; resize: none; max-height: 160px; }
 .composer button { width: 48px; flex: none; font-size: 1.1rem; padding: 0; }
 
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin-bottom: 14px; }
@@ -77,3 +77,10 @@ th { color: var(--muted); font-weight: 500; }
 .tabs button { flex: 1; width: auto; min-width: 0; margin: 0; background: transparent; color: var(--muted); border-radius: 0; padding: 6px 0; font-size: 1.2rem; display: flex; flex-direction: column; align-items: center; gap: 2px; }
 .tabs button span { font-size: .7rem; }
 .tabs button.active { color: var(--accent); }
+
+/* Кнопки под ответом: «Отменить», карточка «Да / Нет» */
+.btn-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.btn-row button { width: auto; margin: 0; }
+.msg button.yes { background: var(--accent); color: #fff; }
+.confirm { margin-top: 8px; padding: 8px; border: 1px solid var(--accent); border-radius: 10px; white-space: normal; }
+.confirm.answered { opacity: .5; }

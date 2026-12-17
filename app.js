@@ -111,7 +111,7 @@ function setMeta(div, meta) {
   m.hidden = false;
   if (meta.status) {
     const b = document.createElement('span');
-    b.className = 'badge ' + (meta.status === 'готово' ? 'ok' : meta.status === 'в работе' ? 'work' : 'bad');
+    b.className = 'badge ' + (meta.status === 'готово' ? 'ok' : meta.status === 'в работе' ? 'work' : meta.status === 'жду тебя' ? 'wait' : 'bad');
     b.textContent = meta.status;
     m.appendChild(b);
   }
@@ -133,8 +133,9 @@ function renderHistory(list) {
       lastDay = day;
     }
     const time = String(m.time || '').slice(11, 16);
-    bubble(m.role === 'assistant' ? 'bot' : 'me', JarvisPrivacy.restore(m.text, personal),
+    const div = bubble(m.role === 'assistant' ? 'bot' : 'me', JarvisPrivacy.restore(m.text, personal),
       { text: [time, m.model].filter(Boolean).join(' · ') });
+    if (m.role === 'assistant' && m.actions && m.actions.length) addUndoButtons(div, m.actions.map((id) => ({ id })));
   });
   if (!list.length) bubble('local', 'Здесь пока пусто. Напишите что-нибудь, например: «смена в пятницу с 17 до 23, напомни за час».');
   scrollDown();
@@ -177,6 +178,7 @@ function autoGrow() {
   const t = $('input');
   t.style.height = 'auto';
   t.style.height = Math.min(t.scrollHeight, 160) + 'px';
+  t.style.overflowY = t.scrollHeight > 160 ? 'auto' : 'hidden';
 }
 
 async function sendMessage() {
@@ -218,15 +220,17 @@ async function deliver(body, me, bot) {
     bot.querySelector('.text').textContent = JarvisPrivacy.restore(reply, getPersonal());
     const parts = [];
     if (r.model) parts.push(r.model);
-    parts.push(fmtSec(ms));
+    parts.push(fmtSec(ms) + (r.serverMs ? ' (сервер ' + fmtSec(r.serverMs) + ')' : ''));
     if (r.remainingRequests !== null && r.remainingRequests !== undefined) parts.push('осталось ' + r.remainingRequests + ' запросов сегодня');
     if (r.duplicate) parts.push('повтор, второй раз не выполнялось');
     const fallback = (r.attempts || []).filter((a) => !a.ok).map((a) => a.model);
     if (fallback.length && r.ok) parts.push('не ответили: ' + fallback.join(', '));
     setMeta(bot, { status: r.status || (r.ok ? 'готово' : 'не получилось'), text: parts.join(' · ') });
+    if (r.confirms && r.confirms.length) addConfirmCards(bot, r.confirms);
+    if (r.actions && r.actions.length) addUndoButtons(bot, r.actions);
     localStorage.setItem(LS.history, JSON.stringify(cachedHistory().concat(
       { time: nowStamp(), role: 'user', text: body.text },
-      { time: nowStamp(), role: 'assistant', text: reply, model: r.model || '' }
+      { time: nowStamp(), role: 'assistant', text: reply, model: r.model || '', actions: (r.actions || []).map((a) => a.id) }
     ).slice(-50)));
   } catch (err) {
     bot.classList.remove('pending');
@@ -249,6 +253,81 @@ async function deliver(body, me, bot) {
     $('send').disabled = false;
     scrollDown();
   }
+}
+
+// ---------- Карточки «Да / Нет» и кнопка «Отменить» ----------
+
+function smallButton(text, cls) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'retry ' + (cls || 'secondary');
+  b.textContent = text;
+  return b;
+}
+
+/** Ответ сервера на кнопку: новый пузырь со статусом. */
+function showSideReply(r, t0) {
+  const div = bubble('bot', JarvisPrivacy.restore(r.reply || r.error || 'Пустой ответ сервера.', getPersonal()),
+    { status: r.status || (r.ok ? 'готово' : 'не получилось'), text: fmtSec(performance.now() - t0) });
+  if (r.actions && r.actions.length) addUndoButtons(div, r.actions);
+  scrollDown();
+  return div;
+}
+
+function addUndoButtons(div, actions) {
+  const row = document.createElement('div');
+  row.className = 'btn-row';
+  actions.forEach((a) => {
+    const b = smallButton(actions.length > 1 && a.label ? 'Отменить: ' + a.label.split(',')[0] : 'Отменить');
+    b.onclick = async () => {
+      b.disabled = true;
+      const t0 = performance.now();
+      try {
+        const r = await api({ action: 'undo', actionId: a.id });
+        showSideReply(r, t0);
+        if (r.ok) { b.textContent = 'Отменено'; return; }
+      } catch (err) {
+        bubble('local', 'Отменить не получилось: ' + err.message);
+      }
+      b.disabled = false;
+    };
+    row.appendChild(b);
+  });
+  div.appendChild(row);
+}
+
+function addConfirmCards(div, confirms) {
+  confirms.forEach((c) => {
+    const card = document.createElement('div');
+    card.className = 'confirm';
+    const q = document.createElement('div');
+    q.textContent = c.text;
+    card.appendChild(q);
+    const row = document.createElement('div');
+    row.className = 'btn-row';
+    const yes = smallButton('Да', 'yes');
+    const no = smallButton('Нет');
+    const answer = async (val) => {
+      yes.disabled = no.disabled = true;
+      bubble('me', val ? 'Да' : 'Нет');
+      const t0 = performance.now();
+      try {
+        const r = await api({ action: 'confirm', token: c.token, yes: val });
+        showSideReply(r, t0);
+        card.classList.add('answered');
+        return;
+      } catch (err) {
+        bubble('local', 'Не получилось: ' + err.message);
+      }
+      yes.disabled = no.disabled = false;
+    };
+    yes.onclick = () => answer(true);
+    no.onclick = () => answer(false);
+    row.appendChild(yes);
+    row.appendChild(no);
+    card.appendChild(row);
+    div.appendChild(card);
+  });
 }
 
 function nowStamp() {

@@ -150,6 +150,7 @@
     }
     row.appendChild(el('span', 'ev-time', D.timeText(ev, dayIso)));
     const t = el('span', 'ev-title', shown(ev.title.replace(/ \(основной календарь\)$/, '')));
+    if (ev.location) t.appendChild(el('span', 'ev-place', '📍 ' + shown(ev.location)));
     if (ev.recurring) t.appendChild(el('span', 'ev-tag', '↻'));
     if (ev.src === 'primary') t.appendChild(el('span', 'ev-tag', 'основной'));
     const tag = pendingTag(ev);
@@ -482,10 +483,11 @@
       $('ev-form-title').textContent = 'Изменить событие';
       $('ev-title').value = shown(ev.title);
       $('ev-date').value = D.isoOf(ev.start);
-      $('ev-start').value = D.hmOf(ev.start);
-      $('ev-end').value = ev.end === ev.start ? '' : D.hmOf(ev.end); // без конца: поле пустое
+      $('ev-start').value = ev.allDay ? '' : D.hmOf(ev.start);
+      $('ev-end').value = ev.allDay || ev.end === ev.start ? '' : D.hmOf(ev.end); // без конца: поле пустое
       setReminder(ev.reminder);
-      $('ev-note').textContent = ev.recurring ? 'Это повтор серии: изменится только он, остальные останутся.' : '';
+      $('ev-note').textContent = [ev.allDay ? 'Событие на весь день: оставьте «Начало» пустым, или впишите время, и оно станет обычным.' : '',
+        ev.location ? '📍 ' + ev.location : '', ev.recurring ? 'Это повтор серии: изменится только он, остальные останутся.' : ''].filter(Boolean).join(' ');
       $('ev-submit').textContent = 'Сохранить';
       $('ev-del').hidden = false;
       $('ev-del').textContent = ev.recurring ? 'Удалить этот повтор' : 'Удалить';
@@ -627,7 +629,9 @@
     const endRaw = $('ev-end').value.trim();
     const end = endRaw ? D.normTime(endRaw) : '';
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { msg.className = 'hint bad'; msg.textContent = 'Укажите дату.'; return; }
-    if (!start) { msg.className = 'hint bad'; msg.textContent = 'Укажите время начала.'; return; }
+    // Событие на весь день: пустое «Начало» оставляет его на весь день (можно сменить дату и название).
+    const keepAllDay = formMode === 'edit' && editing.allDay && !$('ev-start').value.trim();
+    if (!start && !keepAllDay) { msg.className = 'hint bad'; msg.textContent = 'Укажите время начала.'; return; }
     if (endRaw && !end) { msg.className = 'hint bad'; msg.textContent = 'Неверное время конца.'; return; }
 
     const raw = $('ev-title').value.trim();
@@ -638,16 +642,18 @@
     const reminderMinutes = rem === 'keep' ? undefined : rem === '' ? null : Number(rem);
     let body;
     if (formMode === 'edit') {
-      body = { action: 'editEvent', requestId: crypto.randomUUID(), id: editing.id, start: editing.start, title: s.text, newDate: date, newStart: start, newEnd: end, reminderMinutes };
+      body = { action: 'editEvent', requestId: crypto.randomUUID(), id: editing.id, start: editing.start, title: s.text, newDate: date, newStart: keepAllDay ? '' : start, newEnd: keepAllDay ? '' : end, reminderMinutes };
     } else {
       body = { action: 'addEvent', requestId: crypto.randomUUID(), title: s.text, date, start, end, reminderMinutes };
     }
 
     // Сразу на экране с пометкой «сохраняется». Время как поймёт сервер: конец раньше начала значит
     // следующий день; без конца событие без конца (конец = начало).
-    const startMs = D.toMs(date, start);
+    const startMs = D.toMs(date, keepAllDay ? '00:00' : start);
     let endMs;
-    if (end) {
+    if (keepAllDay) {
+      endMs = D.toMs(D.addDays(date, 1), '00:00');
+    } else if (end) {
       endMs = D.toMs(date, end);
       if (endMs <= startMs) endMs = D.toMs(D.addDays(date, 1), end);
     } else {
@@ -655,7 +661,7 @@
     }
     const orig = formMode === 'edit' ? { id: editing.id, start: editing.start } : null;
     const ev = {
-      id: 'tmp-' + body.requestId, title: s.text, start: startMs, end: endMs, allDay: false, src: 'jarvis',
+      id: 'tmp-' + body.requestId, title: s.text, start: startMs, end: endMs, allDay: keepAllDay, src: 'jarvis', location: editing && formMode === 'edit' ? editing.location : '',
       recurring: formMode === 'edit' ? !!editing.recurring : false,
       reminder: reminderMinutes === undefined ? (editing && editing.reminder) : reminderMinutes
     };

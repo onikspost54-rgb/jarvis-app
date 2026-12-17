@@ -95,6 +95,7 @@ button.ev-row:hover { background: var(--bg); }
 .ev-time { flex: none; min-width: 92px; font-variant-numeric: tabular-nums; color: var(--muted); font-size: .85rem; }
 .ev-title { min-width: 0; word-break: break-word; }
 .ev-tag { display: inline-block; margin-left: 6px; font-size: .7rem; color: var(--muted); border: 1px solid var(--line); border-radius: 6px; padding: 0 5px; }
+.ev-place { display: block; font-size: .8rem; color: var(--muted); margin-top: 1px; }
 .ev-empty { color: var(--muted); padding: 2px 4px 6px; }
 /* Моё изменение: сразу на экране, пока сервер не ответил. */
 .ev-row.saving { opacity: .65; }

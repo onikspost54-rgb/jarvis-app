@@ -8,8 +8,30 @@ const LS = {
   key: 'jarvis.key',
   personal: 'jarvis.personal',
   history: 'jarvis.history',
-  historyAt: 'jarvis.historyAt'
+  historyAt: 'jarvis.historyAt',
+  name: 'jarvis.name'
 };
+
+// ---------- Имя ассистента ----------
+// Задаётся в одном месте: Таблица, лист «Настройки», строка assistant_name.
+// Сервер присылает его с каждым ответом, устройство запоминает. «Inta» в index.html
+// показывается только при самом первом открытии, до первой связи с сервером.
+
+function applyName(name) {
+  if (!name) return;
+  document.title = name;
+  $('brand').textContent = name;
+  $('input').placeholder = 'Сообщение для ' + name + '…';
+  document.querySelectorAll('meta[name="application-name"], meta[name="apple-mobile-web-app-title"]')
+    .forEach((m) => m.setAttribute('content', name));
+}
+
+function rememberName(name) {
+  if (typeof name !== 'string' || !name.trim()) return;
+  const n = name.trim().slice(0, 40);
+  if (localStorage.getItem(LS.name) !== n) localStorage.setItem(LS.name, n);
+  applyName(n);
+}
 const TITLES = { chat: 'Чат', today: 'Сегодня', calendar: 'Календарь', notes: 'Заметки', settings: 'Настройки' };
 
 let sending = false;
@@ -40,6 +62,7 @@ async function api(body) {
   let data;
   try { data = JSON.parse(text); } catch { throw new Error('Сервер ответил не JSON (код ' + res.status + ').'); }
   if (data.error === 'forbidden') throw new Error('Ключ доступа не принят. Проверьте его в «Настройках».');
+  rememberName(data.assistantName);
   return data;
 }
 
@@ -351,6 +374,7 @@ $('status').onclick = async () => {
 
 // ---------- Старт ----------
 
+applyName(localStorage.getItem(LS.name));
 renderHistory(cachedHistory());
 updateNet();
 if (!isConnected()) showTab('settings');

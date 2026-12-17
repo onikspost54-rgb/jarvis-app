@@ -2,101 +2,88 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Джарвис: прототип</title>
-<style>
-  :root { color-scheme: light dark; --gap: 12px; }
-  body { font: 16px/1.45 system-ui, sans-serif; max-width: 640px; margin: 0 auto; padding: 16px; }
-  h1 { font-size: 1.3rem; margin: 0 0 var(--gap); }
-  h2 { font-size: 1.05rem; margin: 24px 0 8px; }
-  label { display: block; font-size: .9rem; margin: 8px 0 4px; }
-  input, textarea, button { font: inherit; width: 100%; box-sizing: border-box; padding: 10px; border-radius: 8px; border: 1px solid #8888; }
-  button { cursor: pointer; margin-top: 8px; background: #2563eb; color: #fff; border: 0; }
-  button.secondary { background: transparent; color: inherit; border: 1px solid #8888; }
-  button:disabled { opacity: .5; }
-  pre { white-space: pre-wrap; word-break: break-word; background: #8881; padding: 10px; border-radius: 8px; font-size: .85rem; }
-  .time { font-weight: 600; }
-</style>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1d4ed8">
+<title>Джарвис</title>
+<link rel="stylesheet" href="app.css">
 </head>
 <body>
-<h1>Джарвис: прототип</h1>
+<header class="top">
+  <h1 id="title">Чат</h1>
+  <span id="net" class="net" hidden></span>
+</header>
 
-<h2>Подключение</h2>
-<label for="url">Адрес веб-приложения Apps Script (…/exec)</label>
-<input id="url" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off">
-<label for="key">Ключ доступа</label>
-<input id="key" type="password" autocomplete="off">
-<button class="secondary" id="save">Сохранить на этом устройстве</button>
+<main>
+  <!-- Чат -->
+  <section id="tab-chat" class="tab active">
+    <div id="offline" class="banner" hidden></div>
+    <div id="connect-hint" class="banner" hidden>Сначала подключитесь: вкладка «Настройки» → адрес и ключ.</div>
+    <div id="messages" class="messages" aria-live="polite"></div>
+    <form id="composer" class="composer" autocomplete="off">
+      <textarea id="input" rows="1" maxlength="2000" placeholder="Напишите Джарвису…" aria-label="Сообщение"></textarea>
+      <button id="send" type="submit" aria-label="Отправить">➤</button>
+    </form>
+  </section>
 
-<h2>1. Связь с сервером</h2>
-<button id="ping">Проверка связи</button>
+  <section id="tab-today" class="tab"><p class="soon">Экран «Сегодня» появится в части 2.</p></section>
+  <section id="tab-calendar" class="tab"><p class="soon">Календарь появится в части 2.</p></section>
+  <section id="tab-notes" class="tab"><p class="soon">Заметки и папки появятся в части 3.</p></section>
 
-<h2>4. Модели</h2>
-<button id="models">Проверить Groq и Gemini</button>
+  <!-- Настройки -->
+  <section id="tab-settings" class="tab">
+    <div class="card">
+      <h2>Подключение</h2>
+      <label for="url">Адрес веб-приложения Apps Script (…/exec)</label>
+      <input id="url" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off" spellcheck="false">
+      <label for="key">Ключ доступа</label>
+      <input id="key" type="password" autocomplete="off" spellcheck="false">
+      <div class="row">
+        <button id="save-conn" type="button">Сохранить</button>
+        <button id="ping" type="button" class="secondary">Проверить связь</button>
+      </div>
+      <p id="conn-result" class="hint"></p>
+    </div>
 
-<h2>2. Событие из фразы</h2>
-<label for="text">Фраза</label>
-<textarea id="text" rows="2">смена в пятницу с 17 до 23, напомни за час</textarea>
-<button id="event">Создать событие</button>
-<button class="secondary" id="repeat" disabled>Отправить тот же запрос ещё раз</button>
+    <div class="card">
+      <h2>Личные данные</h2>
+      <p class="hint">Хранятся только на этом устройстве. Перед отправкой приложение заменяет их метками [ИМЯ], [ТЕЛЕФОН], [АДРЕС], [ПОЧТА], [ДАТА_РОЖДЕНИЯ]. На сервер и моделям уходят только метки.</p>
+      <label for="p-names">Имя и фамилия (варианты через запятую, например кириллицей и латиницей)</label>
+      <input id="p-names" autocomplete="off">
+      <label for="p-phones">Телефон (несколько через запятую)</label>
+      <input id="p-phones" inputmode="tel" autocomplete="off">
+      <label for="p-emails">Почта (несколько через запятую)</label>
+      <input id="p-emails" inputmode="email" autocomplete="off">
+      <label for="p-addresses">Адрес (каждый адрес с новой строки)</label>
+      <textarea id="p-addresses" rows="2" autocomplete="off"></textarea>
+      <label for="p-birthdates">Дата рождения</label>
+      <input id="p-birthdates" type="date" autocomplete="off">
+      <button id="save-personal" type="button">Сохранить на этом устройстве</button>
+      <p id="personal-result" class="hint"></p>
 
-<h2>Результат</h2>
-<p class="time" id="time"></p>
-<pre id="out">Здесь появится ответ.</pre>
+      <h3>Проверить замену</h3>
+      <p class="hint">Напишите фразу: ниже будет ровно то, что уйдёт на сервер. Здесь ничего не отправляется.</p>
+      <textarea id="probe" rows="2" placeholder="Например: я Иван, мой номер 0660 1234567"></textarea>
+      <pre id="probe-out" class="probe"></pre>
+    </div>
 
-<script>
-  const $ = (id) => document.getElementById(id);
-  $('url').value = localStorage.getItem('jarvis.url') || '';
-  $('key').value = localStorage.getItem('jarvis.key') || '';
+    <div class="card">
+      <h2>Модели</h2>
+      <p class="hint">Порядок, включение и лимиты меняются в Таблице «Jarvis — данные», листы «Модели» и «Настройки». Правка подхватывается в течение 2 минут.</p>
+      <button id="status" type="button" class="secondary">Обновить</button>
+      <div id="status-out"></div>
+    </div>
+  </section>
+</main>
 
-  $('save').onclick = () => {
-    localStorage.setItem('jarvis.url', $('url').value.trim());
-    localStorage.setItem('jarvis.key', $('key').value.trim());
-    show('Сохранено на этом устройстве.', null);
-  };
+<nav class="tabs">
+  <button data-tab="chat" class="active">💬<span>Чат</span></button>
+  <button data-tab="today">☀️<span>Сегодня</span></button>
+  <button data-tab="calendar">📅<span>Календарь</span></button>
+  <button data-tab="notes">📝<span>Заметки</span></button>
+  <button data-tab="settings">⚙️<span>Настройки</span></button>
+</nav>
 
-  let lastEvent = null;
-
-  function show(text, ms) {
-    $('out').textContent = text;
-    $('time').textContent = ms == null ? '' : 'Время от нажатия до ответа: ' + (ms / 1000).toFixed(1) + ' с';
-  }
-
-  async function send(body) {
-    const url = $('url').value.trim();
-    const key = $('key').value.trim();
-    if (!url || !key) { show('Сначала заполните адрес и ключ.', null); return; }
-    document.querySelectorAll('button').forEach((b) => (b.disabled = true));
-    show('В работе…', null);
-    const t0 = performance.now();
-    try {
-      // text/plain, чтобы браузер не делал preflight-запрос (Apps Script его не поддерживает).
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({ ...body, key }),
-        redirect: 'follow'
-      });
-      const text = await res.text();
-      const ms = performance.now() - t0;
-      let data;
-      try { data = JSON.parse(text); } catch { show('Сервер ответил не JSON (код ' + res.status + '):\n' + text.slice(0, 500), ms); return; }
-      show(JSON.stringify(data, null, 2), ms);
-    } catch (err) {
-      show('Не получилось: ' + err.message, performance.now() - t0);
-    } finally {
-      document.querySelectorAll('button').forEach((b) => (b.disabled = false));
-      $('repeat').disabled = !lastEvent;
-    }
-  }
-
-  $('ping').onclick = () => send({ action: 'ping' });
-  $('models').onclick = () => send({ action: 'models' });
-  $('event').onclick = () => {
-    lastEvent = { action: 'event', text: $('text').value, requestId: crypto.randomUUID() };
-    send(lastEvent);
-  };
-  $('repeat').onclick = () => lastEvent && send(lastEvent);
-</script>
+<script src="privacy.js"></script>
+<script src="app.js"></script>
 </body>
 </html>

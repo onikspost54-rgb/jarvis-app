@@ -98,6 +98,10 @@
       var e = ev.end > ev.start ? D.isoOf(ev.end - 1) : s;
       return s <= to && e >= from;
     }
+    /** Удаление касается события: то же событие или, для всей серии, любой её повтор. */
+    function delMatches(p, ev) {
+      return ev.id === p.orig.id && (p.orig.series || ev.start === p.orig.start);
+    }
     function find(list, key) {
       for (var i = 0; i < list.length; i++) if (list[i].key === key) return list[i];
       return null;
@@ -128,10 +132,11 @@
       }
       if (typeof resp.readPrimary === 'boolean' && changed.length) state.readPrimary = resp.readPrimary;
       pending = pending.filter(function (p) {
-        return !(p.state === 'done' && p.months.every(function (m) { return state.months[m] && state.months[m].req > p.doneAt; }));
+        // >=: запрос, начатый в ту же миллисекунду, отправлен уже после подтверждения (подтверждение раньше в коде).
+        return !(p.state === 'done' && p.months.every(function (m) { return state.months[m] && state.months[m].req >= p.doneAt; }));
       });
       pendingTasks = pendingTasks.filter(function (p) {
-        return !(p.state === 'done' && state.tasks && state.tasks.req > p.doneAt);
+        return !(p.state === 'done' && state.tasks && state.tasks.req >= p.doneAt);
       });
       save();
       return { months: changed, tasks: tasksChanged };
@@ -141,7 +146,8 @@
     function view(from, to) {
       var ms = monthsOf(from, to);
       var hidden = {};
-      pending.forEach(function (p) { if (p.orig) hidden[p.orig.id + '|' + p.orig.start] = true; });
+      pending.forEach(function (p) { if (p.orig && !p.del) hidden[p.orig.id + '|' + p.orig.start] = true; });
+      var dels = pending.filter(function (p) { return p.del; });
       var seen = {};
       var events = [];
       var noteDates = [];
@@ -155,12 +161,23 @@
           var k = ev.id + '|' + ev.start;
           if (seen[k] || hidden[k] || !overlaps(ev, from, to)) return;
           seen[k] = true;
+          // Удаление: пока сохраняется, событие видно с пометкой; после «готово» его нет.
+          var d = null;
+          dels.forEach(function (p) { if (delMatches(p, ev)) d = p; });
+          if (d && d.state === 'done') return;
+          if (d) {
+            var c = {};
+            Object.keys(ev).forEach(function (key) { c[key] = ev[key]; });
+            c.pending = 'deleting';
+            events.push(c);
+            return;
+          }
           events.push(ev);
         });
         x.noteDates.forEach(function (d) { if (d.date >= from && d.date <= to) noteDates.push(d); });
       });
       pending.forEach(function (p) {
-        if (!overlaps(p.ev, from, to)) return;
+        if (p.del || !overlaps(p.ev, from, to)) return;
         var ev = {};
         Object.keys(p.ev).forEach(function (k) { ev[k] = p.ev[k]; });
         ev.pending = p.state;
@@ -217,7 +234,25 @@
         pending.push(p);
         return p.key;
       },
-      confirm: function (key) { var p = find(pending, key); if (p) { p.state = 'done'; p.doneAt = now(); } },
+      confirm: function (key) {
+        var p = find(pending, key);
+        if (!p) return;
+        p.state = 'done';
+        p.doneAt = now();
+        if (p.del) {
+          // Сервер удалил и проверил: убираем из всех сохранённых месяцев (у серии повторы и в тех, что сейчас не перечитываем).
+          Object.keys(state.months).forEach(function (m) {
+            state.months[m].events = state.months[m].events.filter(function (ev) { return !delMatches(p, ev); });
+          });
+          save();
+        }
+      },
+      /** Удалить событие (series: всю серию). Сразу «удаляется», после «готово» исчезает, при ошибке как было. */
+      addDelete: function (orig, months) {
+        var p = { key: ++seq, del: true, ev: null, orig: { id: orig.id, start: orig.start, series: !!orig.series }, months: uniqSorted(months), state: 'saving', doneAt: 0 };
+        pending.push(p);
+        return p.key;
+      },
       drop: function (key) { pending = pending.filter(function (p) { return p.key !== key; }); },
       // ---- мои изменения задач ----
       setTask: function (id, done) {

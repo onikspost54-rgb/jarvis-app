@@ -99,6 +99,7 @@
   /** Пометка моего изменения: «сохраняется», потом «готово» (только после ответа сервера). */
   function pendingTag(x) {
     if (x.pending === 'saving') return el('span', 'ev-tag saving', 'сохраняется');
+    if (x.pending === 'deleting') return el('span', 'ev-tag saving', 'удаляется');
     if (x.pending === 'done' && Date.now() - x.doneAt < DONE_SHOW_MS) return el('span', 'ev-tag ok', 'готово');
     return null;
   }
@@ -141,7 +142,7 @@
   function eventRow(ev, dayIso, onPick) {
     // Пока изменение не подтверждено сервером и не перечитано, его нельзя править: нет настоящего номера события.
     const editable = onPick && ev.src === 'jarvis' && !ev.pending;
-    const row = el(editable ? 'button' : 'div', 'ev-row' + (ev.src === 'primary' ? ' primary' : '') + (ev.pending === 'saving' ? ' saving' : ''));
+    const row = el(editable ? 'button' : 'div', 'ev-row' + (ev.src === 'primary' ? ' primary' : '') + (ev.pending === 'saving' ? ' saving' : '') + (ev.pending === 'deleting' ? ' saving deleting' : ''));
     if (row.tagName === 'BUTTON') {
       row.type = 'button';
       row.onclick = () => onPick(ev);
@@ -478,11 +479,16 @@
       $('ev-title').value = shown(ev.title);
       $('ev-date').value = D.isoOf(ev.start);
       $('ev-start').value = D.hmOf(ev.start);
-      $('ev-end').value = D.hmOf(ev.end);
+      $('ev-end').value = ev.end === ev.start ? '' : D.hmOf(ev.end); // без конца: поле пустое
       setReminder(ev.reminder);
       $('ev-note').textContent = ev.recurring ? 'Это повтор серии: изменится только он, остальные останутся.' : '';
       $('ev-submit').textContent = 'Сохранить';
+      $('ev-del').hidden = false;
+      $('ev-del').textContent = ev.recurring ? 'Удалить этот повтор' : 'Удалить';
+      $('ev-del-series').hidden = !ev.recurring;
     } else {
+      $('ev-del').hidden = true;
+      $('ev-del-series').hidden = true;
       $('ev-form-title').textContent = 'Новое событие';
       $('ev-title').value = '';
       $('ev-date').value = iso || cal.picked || D.isoOf(Date.now());
@@ -498,6 +504,38 @@
 
   $('cal-add-open').onclick = () => openForm('add');
   $('ev-cancel').onclick = () => { $('ev-form').hidden = true; };
+
+  /** Удалить событие одной кнопкой: сразу «удаляется», после ответа сервера исчезает, при ошибке как было. «Отменить» вернёт. */
+  async function deleteEvent(series) {
+    const msg = $('ev-msg');
+    if (!editing || !canEdit(msg)) return;
+    const ev = editing;
+    let months = S.monthsOf(D.isoOf(ev.start), D.isoOf(Math.max(ev.end - 1, ev.start)));
+    if (series) months = months.concat(S.monthsOf(cal.from, cal.to), around(calMainMonth()));
+    const key = store.addDelete({ id: ev.id, start: ev.start, series }, months);
+    $('ev-form').hidden = true;
+    msg.textContent = '';
+    $('cal-result').textContent = '';
+    drawCalendar();
+    try {
+      const r = await api({ action: 'deleteEvent', requestId: crypto.randomUUID(), id: ev.id, start: ev.start, scope: series ? 'series' : 'one' });
+      if (r.ok && r.status === 'готово') {
+        store.confirm(key);
+        refresh(months, { force: true });
+      } else {
+        store.drop(key); // не удалено («не получилось» или ждёт «Да / Нет»): на экране как было
+      }
+      resultCard($('cal-result'), r, reloadCalendar);
+    } catch (err) {
+      store.drop(key);
+      resultCard($('cal-result'), { ok: false, status: 'не получилось', reply: 'Не получилось: ' + err.message + '. На экране вернул как было. Если связь пропала посреди удаления, событие могло удалиться: проверьте через минуту.' }, reloadCalendar);
+      refresh(months, { force: true });
+    }
+    drawCalendar();
+    $('cal-result').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+  $('ev-del').onclick = () => deleteEvent(false);
+  $('ev-del-series').onclick = () => deleteEvent(true);
 
   $('ev-form').onsubmit = async (e) => {
     e.preventDefault();
@@ -527,14 +565,14 @@
     }
 
     // Сразу на экране с пометкой «сохраняется». Время как поймёт сервер: конец раньше начала значит
-    // следующий день; без конца новое событие на час, изменённое сохраняет прежнюю длину.
+    // следующий день; без конца событие без конца (конец = начало).
     const startMs = D.toMs(date, start);
     let endMs;
     if (end) {
       endMs = D.toMs(date, end);
       if (endMs <= startMs) endMs = D.toMs(D.addDays(date, 1), end);
     } else {
-      endMs = startMs + (formMode === 'edit' ? Math.max(editing.end - editing.start, 60000) : 3600000);
+      endMs = startMs; // поле «Конец» пустое: событие без конца
     }
     const orig = formMode === 'edit' ? { id: editing.id, start: editing.start } : null;
     const ev = {

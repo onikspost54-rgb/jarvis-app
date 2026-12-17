@@ -76,7 +76,7 @@
       <input id="ev-date" type="date">
       <div class="row">
         <div><label for="ev-start">Начало</label><input id="ev-start" type="time"></div>
-        <div><label for="ev-end">Конец (пусто: через час)</label><input id="ev-end" type="time"></div>
+        <div><label for="ev-end">Конец (можно пусто)</label><input id="ev-end" type="time"></div>
       </div>
       <div id="ev-rem-row">
         <label for="ev-rem">Напоминание</label>
@@ -93,6 +93,8 @@
       <div class="row">
         <button id="ev-submit" type="submit" data-needs-net>Добавить</button>
         <button id="ev-cancel" type="button" class="secondary">Закрыть</button>
+<button id="ev-del" type="button" class="secondary danger" data-needs-net hidden>Удалить</button>
+<button id="ev-del-series" type="button" class="secondary danger" data-needs-net hidden>Удалить всю серию</button>
       </div>
       <p id="ev-msg" class="hint"></p>
     </form>

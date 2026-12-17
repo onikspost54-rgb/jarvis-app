@@ -113,14 +113,14 @@
     return MONTHS[Number(iso.slice(5, 7)) - 1] + ' ' + iso.slice(0, 4);
   }
 
-  /** Время события для списка: «17:00–23:00», «весь день», «с 22:00» / «до 02:00» для событий через полночь. */
+  /** Время события для списка: «17:00–23:00», «17:00» (без конца), «весь день», «с 22:00» / «до 02:00» для событий через полночь. */
   function timeText(ev, dayIso) {
     if (ev.allDay) return 'весь день';
     var sIso = isoOf(ev.start);
-    var eIso = isoOf(ev.end - 1);
+    var eIso = ev.end > ev.start ? isoOf(ev.end - 1) : sIso; // без конца: конец = начало
     var s = hmOf(ev.start);
     var e = hmOf(ev.end);
-    if (!dayIso || (sIso === dayIso && eIso === dayIso)) return s + '–' + e;
+    if (!dayIso || (sIso === dayIso && eIso === dayIso)) return ev.end === ev.start ? s : s + '–' + e;
     if (sIso === dayIso) return 'с ' + s;
     if (eIso === dayIso) return 'до ' + e;
     return 'весь день';

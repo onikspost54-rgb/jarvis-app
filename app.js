@@ -52,12 +52,18 @@ async function api(body) {
   const key = localStorage.getItem(LS.key);
   if (!url || !key) throw new Error('Сначала подключитесь во вкладке «Настройки».');
   // text/plain: браузер не делает preflight, Apps Script его не поддерживает. Ключ в теле, не в адресе.
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify({ ...body, key }),
-    redirect: 'follow'
-  });
+  let res;
+  try {
+    res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ ...body, key }),
+      redirect: 'follow'
+    });
+  } catch {
+    // Браузер пишет «Failed to fetch»: по-русски и понятно.
+    throw new Error(navigator.onLine ? 'нет связи с сервером' : 'нет интернета');
+  }
   const text = await res.text();
   let data;
   try { data = JSON.parse(text); } catch { throw new Error('Сервер ответил не JSON (код ' + res.status + ').'); }
@@ -74,6 +80,7 @@ function showTab(name) {
   $('title').textContent = TITLES[name];
   if (name === 'chat') scrollDown();
   if (name === 'settings' && isConnected()) loadModels();
+  if (window.JarvisPlanner) JarvisPlanner.onTab(name);
 }
 document.querySelectorAll('.tabs button').forEach((b) => (b.onclick = () => showTab(b.dataset.tab)));
 
@@ -353,7 +360,12 @@ function updateNet() {
 window.addEventListener('online', () => { updateNet(); loadHistory(); });
 window.addEventListener('offline', updateNet);
 // Вернулись в приложение: подтянуть то, что написано с другого устройства.
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') loadHistory(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  loadHistory();
+  const active = document.querySelector('.tab.active');
+  if (active && window.JarvisPlanner) JarvisPlanner.onTab(active.id.replace('tab-', ''));
+});
 
 // ---------- Настройки: подключение ----------
 
@@ -432,6 +444,7 @@ async function loadModels() {
     modelsState = r;
     orderDraft = { simple: r.routes.simple.slice(), complex: r.routes.complex.slice() };
     renderModels();
+    if (window.JarvisPlanner) JarvisPlanner.showPrimary(r.readPrimary);
   } catch (err) {
     out.textContent = err.message;
   }
@@ -554,6 +567,10 @@ async function saveOrder() {
 }
 
 // ---------- Старт ----------
+
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js').catch(() => { /* без него работает, но не откроется без интернета */ });
+}
 
 applyName(localStorage.getItem(LS.name));
 renderHistory(cachedHistory());

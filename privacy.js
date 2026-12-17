@@ -286,7 +286,11 @@
    * Единственный путь, которым текст владельца попадает в запрос к серверу.
    * Возвращает {ok:false, blocked:{kind,message}} или {ok:true, body, replaced}.
    */
-  function buildChatBody(text, personal, requestId) {
+/**
+   * Любой текст владельца перед отправкой на сервер: чат, название события, текст задачи.
+   * Запрещённое не отправляется; личные данные заменяются метками.
+   */
+  function prepareText(text, personal) {
     var raw = String(text || '');
     var blocked = findBlocked(raw);
     if (blocked) return { ok: false, blocked: blocked };
@@ -294,6 +298,12 @@
     // После замены проверяем ещё раз: метки не должны создавать ничего запрещённого.
     var again = findBlocked(r.text);
     if (again) return { ok: false, blocked: again };
+    return { ok: true, text: r.text, replaced: r.replaced };
+  }
+
+  function buildChatBody(text, personal, requestId) {
+    var r = prepareText(text, personal);
+    if (!r.ok) return r;
     return { ok: true, body: { action: 'chat', text: r.text, requestId: requestId }, replaced: r.replaced };
   }
 
@@ -303,6 +313,7 @@
     restore: restore,
     findBlocked: findBlocked,
     buildChatBody: buildChatBody,
+    prepareText: prepareText,
     normalizePersonal: normalizePersonal,
     luhnOk: luhnOk,
     ibanOk: ibanOk,

@@ -27,8 +27,76 @@
     </form>
   </section>
 
-  <section id="tab-today" class="tab"><p class="soon">Экран «Сегодня» появится в части 2.</p></section>
-  <section id="tab-calendar" class="tab"><p class="soon">Календарь появится в части 2.</p></section>
+  <!-- Сегодня -->
+  <section id="tab-today" class="tab">
+    <div id="today-stamp" class="stamp"></div>
+    <div class="card">
+      <h2 id="today-title">Сегодня</h2>
+      <div id="today-events"></div>
+    </div>
+    <div class="card">
+      <h2>Задачи</h2>
+      <div id="today-tasks"></div>
+      <form id="task-form" class="task-form" autocomplete="off">
+        <input id="task-text" maxlength="200" placeholder="Новая задача" aria-label="Новая задача">
+        <input id="task-due" type="date" aria-label="Срок, необязательно" title="Срок, необязательно">
+        <button type="submit" data-needs-net>Добавить</button>
+      </form>
+      <p id="task-msg" class="hint"></p>
+    </div>
+    <div class="card">
+      <h2>Утренняя сводка</h2>
+      <p class="hint">Появится на этапе 2.</p>
+    </div>
+  </section>
+
+  <!-- Календарь -->
+  <section id="tab-calendar" class="tab">
+    <div class="cal-bar">
+      <div class="seg"><button type="button" data-view="week" class="active">Неделя</button><button type="button" data-view="month">Месяц</button></div>
+      <div class="cal-nav">
+        <button id="cal-prev" type="button" class="secondary" aria-label="Назад">‹</button>
+        <span id="cal-label" class="cal-label"></span>
+        <button id="cal-next" type="button" class="secondary" aria-label="Вперёд">›</button>
+        <button id="cal-today" type="button" class="secondary">Сегодня</button>
+      </div>
+    </div>
+    <div id="cal-stamp" class="stamp"></div>
+    <div id="cal-result"></div>
+    <div id="cal-body"></div>
+    <div id="cal-day"></div>
+    <button id="cal-add-open" type="button" data-needs-net>+ Добавить событие</button>
+    <form id="ev-form" class="card ev-form" autocomplete="off" hidden>
+      <h2 id="ev-form-title">Новое событие</h2>
+      <div id="ev-title-row">
+        <label for="ev-title">Название</label>
+        <input id="ev-title" maxlength="100">
+      </div>
+      <label for="ev-date">Дата</label>
+      <input id="ev-date" type="date">
+      <div class="row">
+        <div><label for="ev-start">Начало</label><input id="ev-start" type="time"></div>
+        <div><label for="ev-end">Конец (если пусто, через час)</label><input id="ev-end" type="time"></div>
+      </div>
+      <div id="ev-rem-row">
+        <label for="ev-rem">Напоминание</label>
+        <select id="ev-rem">
+          <option value="">без напоминания</option>
+          <option value="10">за 10 минут</option>
+          <option value="30">за 30 минут</option>
+          <option value="60">за час</option>
+          <option value="120">за 2 часа</option>
+          <option value="1440">за день</option>
+        </select>
+      </div>
+      <p id="ev-note" class="hint"></p>
+      <div class="row">
+        <button id="ev-submit" type="submit" data-needs-net>Добавить</button>
+        <button id="ev-cancel" type="button" class="secondary">Закрыть</button>
+      </div>
+      <p id="ev-msg" class="hint"></p>
+    </form>
+  </section>
   <section id="tab-notes" class="tab"><p class="soon">Заметки и папки появятся в части 3.</p></section>
 
   <!-- Настройки -->
@@ -69,6 +137,13 @@
     </div>
 
     <div class="card">
+      <h2>Основной календарь</h2>
+      <p class="hint">Ваш обычный Google Календарь (не «Jarvis»). Если разрешить, его события будут видны на экранах «Сегодня» и «Календарь» с пометкой «основной», а при записи нового события Inta предупредит о пересечении с ними. Только чтение: в основном календаре ничего не меняется, моделям эти события не отправляются.</p>
+      <label class="check"><input id="primary-on" type="checkbox"> Разрешить читать основной календарь</label>
+      <p id="primary-msg" class="hint"></p>
+    </div>
+
+    <div class="card">
       <h2>Модели</h2>
       <p class="hint">Галочка включает или выключает модель. Стрелками меняется порядок: первой отвечает верхняя, при ошибке или лимите следующая. Всё записывается в Таблицу «Jarvis — данные»; лимиты по-прежнему правятся там.</p>
       <button id="status" type="button" class="secondary">Обновить</button>
@@ -86,6 +161,8 @@
 </nav>
 
 <script src="privacy.js"></script>
+<script src="dates.js"></script>
 <script src="app.js"></script>
+<script src="planner.js"></script>
 </body>
 </html>

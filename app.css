@@ -154,3 +154,11 @@ label.check input { width: 22px; height: 22px; margin: 0; padding: 0; accent-col
 .n-editor .row select { flex: 1; }
 .n-editor .row button { flex: 0 0 auto; width: auto; }
 button.danger { color: var(--bad); border-color: var(--bad); }
+.ev-row.note-date .ev-title { color: var(--muted); }
+.mt.note { background: transparent; color: var(--accent); }
+.n-dates { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 8px; }
+.n-dates-h { font-size: .8rem; color: var(--muted); margin-bottom: 4px; }
+.n-date { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: .9rem; }
+.n-date-when { font-weight: 600; }
+.n-date-ctx { flex: 1 1 160px; color: var(--muted); min-width: 0; word-break: break-word; }
+.n-date button { margin: 0; }

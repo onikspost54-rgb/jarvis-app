@@ -5,6 +5,7 @@
 
 (function () {
   const { el, safe, shown, canEdit, resultCard, when } = window.JarvisUi;
+  const D = JarvisDates;
   const CACHE_KEY = 'jarvis.notes';
   const CACHE_MAX = 30;
 
@@ -173,11 +174,32 @@
     $('n-text').value = note ? shown(note.text) : '';
     $('n-where').textContent = note ? 'Папка: ' + (note.folder || 'Jarvis') + ' · изменена ' + note.updated.slice(0, 16) : 'Новая заметка в «' + (st.crumbs.map((c) => c.name).join(' / ') || 'Jarvis') + '»';
     $('n-note-actions').hidden = !note;
+    renderDates(note);
     const off = !navigator.onLine;
     $('n-title').readOnly = off;
     $('n-text').readOnly = off;
     if (note) fillMoveList(rootIdOf(note));
     (note ? $('n-text') : $('n-title')).focus({ preventScroll: true });
+  }
+
+  /** Даты в заметке, у каждой «В календарь»: форма события с датой и временем из текста. */
+  function renderDates(note) {
+    const box = $('n-dates');
+    box.textContent = '';
+    const list = (note && note.dates) || [];
+    box.hidden = !list.length;
+    if (!list.length) return;
+    box.appendChild(el('div', 'n-dates-h', 'Даты в заметке (видны на экране «Календарь»)'));
+    list.forEach((d) => {
+      const row = el('div', 'n-date');
+      row.appendChild(el('span', 'n-date-when', D.dayLabel(d.date) + (d.time ? ', ' + d.time + (d.end ? '–' + d.end : '') : '')));
+      row.appendChild(el('span', 'n-date-ctx', shown(d.context)));
+      const b = smallButton('В календарь');
+      b.dataset.needsNet = '1';
+      b.onclick = () => JarvisPlanner.addFromNote({ title: shown(note.title) + ': ' + shown(d.context), date: d.date, start: d.time || '', end: d.end || '' });
+      row.appendChild(b);
+      box.appendChild(row);
+    });
   }
 
   /** У заметки из корня folderId это ID «Jarvis»; в списке папок корень это ''. */
@@ -210,6 +232,7 @@
       if (r.note) {
         r.note.text = x.text;
         st.open = r.note;
+        renderDates(r.note);
         $('n-where').textContent = 'Папка: ' + (r.note.folder || 'Jarvis') + ' · изменена ' + r.note.updated.slice(0, 16);
         $('n-note-actions').hidden = false;
         fillMoveList(rootIdOf(r.note));
@@ -309,6 +332,11 @@
   // ---------- Связь с приложением ----------
 
   window.JarvisNotes = {
-    onTab(name) { if (name === 'notes' && $('n-editor').hidden) loadFolder(st.folderId); }
+    onTab(name) { if (name === 'notes' && $('n-editor').hidden) loadFolder(st.folderId); },
+    /** Открыть заметку с другого экрана (отметка даты в календаре). */
+    open(id) {
+      showTab('notes');
+      openNote(id);
+    }
   };
 })();

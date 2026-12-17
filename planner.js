@@ -99,6 +99,25 @@
     return row;
   }
 
+  /** Отметка даты из заметки: нажатие открывает заметку. В Google Календаре её нет. */
+  function noteDateRow(d) {
+    const row = el('button', 'ev-row note-date');
+    row.type = 'button';
+    row.title = 'Открыть заметку';
+    row.appendChild(el('span', 'ev-time', d.time ? d.time + (d.end ? '–' + d.end : '') : '📝'));
+    const t = el('span', 'ev-title', (d.time ? '📝 ' : '') + shown(d.title) + ': ' + shown(d.context));
+    t.appendChild(el('span', 'ev-tag', 'заметка'));
+    row.appendChild(t);
+    row.onclick = () => { if (window.JarvisNotes) JarvisNotes.open(d.noteId); };
+    return row;
+  }
+
+  function noteDatesByDay(list) {
+    const out = {};
+    (list || []).forEach((d) => { (out[d.date] = out[d.date] || []).push(d); });
+    return out;
+  }
+
   // ---------- Результат действия: текст, «Отменить», «Да / Нет» ----------
 
   function resultCard(box, r, after) {
@@ -178,8 +197,10 @@
     tBox.textContent = '';
     if (!data) return;
     const events = D.byDay(data.events || [], today, today)[today];
-    if (!events.length) evBox.appendChild(el('p', 'hint', 'В календаре на сегодня ничего нет.'));
+    const fromNotes = noteDatesByDay(data.noteDates)[today] || [];
+    if (!events.length && !fromNotes.length) evBox.appendChild(el('p', 'hint', 'В календаре на сегодня ничего нет.'));
     events.forEach((ev) => evBox.appendChild(eventRow(ev, today)));
+    fromNotes.forEach((d) => evBox.appendChild(noteDateRow(d)));
 
     const tasks = data.tasks || [];
     if (!tasks.length) tBox.appendChild(el('p', 'hint', 'Задач нет. Добавьте ниже или напишите в чат: «задача: …».'));
@@ -241,7 +262,7 @@
 
   // ---------- «Календарь» ----------
 
-  const cal = { view: 'week', anchor: null, picked: null, events: [], from: '', to: '' };
+  const cal = { view: 'week', anchor: null, picked: null, events: [], noteDates: {}, from: '', to: '' };
   let calSeq = 0;
 
   function calRange() {
@@ -265,6 +286,7 @@
     if (seq !== calSeq) return; // пока грузили, листнули дальше
     showStamp($('cal-stamp'), res);
     cal.events = (res.data && res.data.events) || [];
+    cal.noteDates = noteDatesByDay(res.data && res.data.noteDates);
     renderCalendar(!!res.data);
   }
 
@@ -276,7 +298,7 @@
     const today = D.isoOf(Date.now());
     const map = D.byDay(cal.events, cal.from, cal.to);
     if (cal.view === 'week') {
-      Object.keys(map).forEach((iso) => body.appendChild(dayBlock(iso, map[iso], today)));
+      Object.keys(map).forEach((iso) => body.appendChild(dayBlock(iso, map[iso], today, cal.noteDates[iso])));
       return;
     }
     const grid = el('div', 'month');
@@ -288,6 +310,7 @@
       c.appendChild(el('span', 'mn', String(Number(iso.slice(8)))));
       map[iso].slice(0, 2).forEach((ev) => c.appendChild(el('span', 'mt' + (ev.src === 'primary' ? ' primary' : ''), shown(ev.title.replace(/ \(основной календарь\)$/, '')))));
       if (map[iso].length > 2) c.appendChild(el('span', 'mt more', '+' + (map[iso].length - 2)));
+      if (cal.noteDates[iso]) c.appendChild(el('span', 'mt note', '📝 ' + cal.noteDates[iso].length));
       c.onclick = () => {
         cal.picked = iso;
         renderCalendar(true);
@@ -295,10 +318,10 @@
       grid.appendChild(c);
     });
     body.appendChild(grid);
-    if (cal.picked && map[cal.picked]) $('cal-day').appendChild(dayBlock(cal.picked, map[cal.picked], today));
+    if (cal.picked && map[cal.picked]) $('cal-day').appendChild(dayBlock(cal.picked, map[cal.picked], today, cal.noteDates[cal.picked]));
   }
 
-  function dayBlock(iso, events, today) {
+  function dayBlock(iso, events, today, fromNotes) {
     const b = el('div', 'day' + (iso === today ? ' today' : ''));
     const h = el('div', 'day-h');
     h.appendChild(el('span', '', D.dayLabel(iso)));
@@ -308,8 +331,9 @@
     add.onclick = () => openForm('add', null, iso);
     h.appendChild(add);
     b.appendChild(h);
-    if (!events.length) b.appendChild(el('div', 'ev-empty', '—'));
+    if (!events.length && !(fromNotes || []).length) b.appendChild(el('div', 'ev-empty', '—'));
     events.forEach((ev) => b.appendChild(eventRow(ev, iso, (x) => openForm('edit', x))));
+    (fromNotes || []).forEach((d) => b.appendChild(noteDateRow(d)));
     return b;
   }
 
@@ -473,7 +497,21 @@
   window.addEventListener('offline', updateNet);
   updateNet();
 
-  window.JarvisPlanner = { onTab, showPrimary };
+  /** «В календарь» у даты в заметке: обычная форма нового события, уже заполненная. Время можно поправить. */
+  function addFromNote(p) {
+    cal.anchor = p.date;
+    cal.view = 'week';
+    cal.picked = null;
+    showTab('calendar');
+    openForm('add', null, p.date);
+    $('ev-title').value = p.title.slice(0, 100);
+    $('ev-start').value = p.start || '';
+    $('ev-end').value = p.end || '';
+    $('ev-note').textContent = p.start ? 'Время взято из заметки, его можно поправить.' : 'В заметке нет времени: укажите начало.';
+    (p.start ? $('ev-title') : $('ev-start')).focus({ preventScroll: true });
+  }
+
+  window.JarvisPlanner = { onTab, showPrimary, addFromNote };
   // Общие детали для экрана «Заметки» (notes.js).
   window.JarvisUi = { el, safe, shown, canEdit, resultCard, when };
 })();

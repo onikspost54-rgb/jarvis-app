@@ -89,7 +89,7 @@
     if (row.tagName === 'BUTTON') {
       row.type = 'button';
       row.onclick = () => onPick(ev);
-      row.title = 'Перенести';
+      row.title = 'Изменить';
     }
     row.appendChild(el('span', 'ev-time', D.timeText(ev, dayIso)));
     const t = el('span', 'ev-title', shown(ev.title.replace(/ \(основной календарь\)$/, '')));
@@ -309,7 +309,7 @@
     h.appendChild(add);
     b.appendChild(h);
     if (!events.length) b.appendChild(el('div', 'ev-empty', '—'));
-    events.forEach((ev) => b.appendChild(eventRow(ev, iso, (x) => openForm('move', x))));
+    events.forEach((ev) => b.appendChild(eventRow(ev, iso, (x) => openForm('edit', x))));
     return b;
   }
 
@@ -325,38 +325,60 @@
     b.onclick = () => { cal.view = b.dataset.view; cal.picked = null; loadCalendar(); };
   });
 
-  // ---------- Форма: добавить или перенести ----------
+  // ---------- Форма: добавить или изменить ----------
 
   let formMode = 'add';
-  let moving = null;
+  let editing = null;
+
+  /** Напоминание в списке; если такого значения нет среди вариантов, добавляем его. */
+  function setReminder(v) {
+    const sel = $('ev-rem');
+    sel.querySelectorAll('option[data-extra]').forEach((o) => o.remove());
+    if (v === undefined) {
+      const o = el('option', '', 'не менять');
+      o.value = 'keep';
+      o.dataset.extra = '1';
+      sel.insertBefore(o, sel.firstChild);
+      sel.value = 'keep';
+      return;
+    }
+    const val = v === null ? '' : String(v);
+    if (![...sel.options].some((o) => o.value === val)) {
+      const o = el('option', '', 'за ' + v + ' мин');
+      o.value = val;
+      o.dataset.extra = '1';
+      sel.appendChild(o);
+    }
+    sel.value = val;
+  }
 
   function openForm(mode, ev, iso) {
     formMode = mode;
-    moving = ev || null;
+    editing = ev || null;
     const f = $('ev-form');
     f.hidden = false;
     $('ev-msg').textContent = '';
-    $('ev-title-row').hidden = mode === 'move';
-    $('ev-rem-row').hidden = mode === 'move';
-    if (mode === 'move') {
-      $('ev-form-title').textContent = 'Перенести «' + shown(ev.title) + '»';
+    if (mode === 'edit') {
+      $('ev-form-title').textContent = 'Изменить событие';
+      $('ev-title').value = shown(ev.title);
       $('ev-date').value = D.isoOf(ev.start);
       $('ev-start').value = D.hmOf(ev.start);
       $('ev-end').value = D.hmOf(ev.end);
-      $('ev-note').textContent = ev.recurring ? 'Это повтор серии: перенесётся только он, остальные останутся.' : '';
-      $('ev-submit').textContent = 'Перенести';
+      setReminder(ev.reminder);
+      $('ev-note').textContent = ev.recurring ? 'Это повтор серии: изменится только он, остальные останутся.' : '';
+      $('ev-submit').textContent = 'Сохранить';
     } else {
       $('ev-form-title').textContent = 'Новое событие';
       $('ev-title').value = '';
       $('ev-date').value = iso || cal.picked || D.isoOf(Date.now());
       $('ev-start').value = '';
       $('ev-end').value = '';
-      $('ev-rem').value = '';
+      setReminder(null);
       $('ev-note').textContent = 'Повторы («каждый понедельник») пока только через чат.';
       $('ev-submit').textContent = 'Добавить';
     }
     f.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    (mode === 'move' ? $('ev-date') : $('ev-title')).focus({ preventScroll: true });
+    $('ev-title').focus({ preventScroll: true });
   }
 
   $('cal-add-open').onclick = () => openForm('add');
@@ -376,16 +398,17 @@
     if (!start) { msg.className = 'hint bad'; msg.textContent = 'Укажите время начала.'; return; }
     if (endRaw && !end) { msg.className = 'hint bad'; msg.textContent = 'Неверное время конца.'; return; }
 
+    const raw = $('ev-title').value.trim();
+    if (!raw) { msg.className = 'hint bad'; msg.textContent = 'Укажите название.'; return; }
+    const s = safe(raw, msg);
+    if (!s.ok) return;
+    const rem = $('ev-rem').value;
+    const reminderMinutes = rem === 'keep' ? undefined : rem === '' ? null : Number(rem);
     let body;
-    if (formMode === 'move') {
-      body = { action: 'moveEvent', requestId: crypto.randomUUID(), id: moving.id, start: moving.start, newDate: date, newStart: start, newEnd: end };
+    if (formMode === 'edit') {
+      body = { action: 'editEvent', requestId: crypto.randomUUID(), id: editing.id, start: editing.start, title: s.text, newDate: date, newStart: start, newEnd: end, reminderMinutes };
     } else {
-      const raw = $('ev-title').value.trim();
-      if (!raw) { msg.className = 'hint bad'; msg.textContent = 'Укажите название.'; return; }
-      const s = safe(raw, msg);
-      if (!s.ok) return;
-      const rem = $('ev-rem').value;
-      body = { action: 'addEvent', requestId: crypto.randomUUID(), title: s.text, date, start, end, reminderMinutes: rem === '' ? null : Number(rem) };
+      body = { action: 'addEvent', requestId: crypto.randomUUID(), title: s.text, date, start, end, reminderMinutes };
     }
     const btn = $('ev-submit');
     btn.disabled = true;

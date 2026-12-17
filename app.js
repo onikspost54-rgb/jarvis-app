@@ -241,6 +241,9 @@ async function deliver(body, me, bot) {
     setMeta(bot, { status: r.status || (r.ok ? 'готово' : 'не получилось'), text: parts.join(' · ') });
     if (r.confirms && r.confirms.length) addConfirmCards(bot, r.confirms);
     if (r.actions && r.actions.length) addUndoButtons(bot, r.actions);
+    addNoteExtras(bot, r);
+    // Ответ разговора можно сохранить заметкой. Уходит текст сервера (с метками), а не показанный с личными данными.
+    if (r.kind === 'chat' && r.ok && r.reply) addSaveToNote(bot, r.reply);
     localStorage.setItem(LS.history, JSON.stringify(cachedHistory().concat(
       { time: nowStamp(), role: 'user', text: body.text },
       { time: nowStamp(), role: 'assistant', text: reply, model: r.model || '', actions: (r.actions || []).map((a) => a.id) }
@@ -341,6 +344,96 @@ function addConfirmCards(div, confirms) {
     card.appendChild(row);
     div.appendChild(card);
   });
+}
+
+// ---------- Заметки из чата: «Открыть», «Переместить», источники, «Сохранить в заметку» ----------
+
+function openNoteButton(label, id) {
+  const b = smallButton(label);
+  b.onclick = () => { if (window.JarvisNotes) JarvisNotes.open(id); };
+  return b;
+}
+
+/** Под ответом: у сохранённой заметки «Открыть» и «Переместить»; у найденных и у источников ответа — кнопки заметок. */
+function addNoteExtras(div, r) {
+  if (r.note && r.ok) {
+    const row = document.createElement('div');
+    row.className = 'btn-row';
+    row.appendChild(openNoteButton('Открыть', r.note.id));
+    if (r.moveTo && r.moveTo.length) {
+      const mv = smallButton('Переместить');
+      mv.onclick = () => {
+        mv.hidden = true;
+        div.appendChild(movePicker(r.note, r.moveTo));
+        scrollDown();
+      };
+      row.appendChild(mv);
+    }
+    div.appendChild(row);
+  }
+  const list = (r.notes && r.notes.length ? r.notes : r.sources) || [];
+  if (list.length) {
+    const row = document.createElement('div');
+    row.className = 'btn-row';
+    list.forEach((n) => row.appendChild(openNoteButton('📝 ' + n.title, n.id)));
+    div.appendChild(row);
+  }
+}
+
+/** Выбор папки и «Перенести»: тот же noteMove, что на экране «Заметки», с «Отменить». */
+function movePicker(note, targets) {
+  const box = document.createElement('div');
+  box.className = 'confirm';
+  const q = document.createElement('div');
+  q.textContent = 'Куда перенести «' + note.title + '»?';
+  const sel = document.createElement('select');
+  targets.forEach((t) => {
+    const o = document.createElement('option');
+    o.value = t.id;
+    o.textContent = t.path;
+    sel.appendChild(o);
+  });
+  const row = document.createElement('div');
+  row.className = 'btn-row';
+  const go = smallButton('Перенести', 'yes');
+  go.onclick = async () => {
+    go.disabled = sel.disabled = true;
+    const t0 = performance.now();
+    try {
+      const r = await api({ action: 'noteMove', requestId: crypto.randomUUID(), id: note.id, folderId: sel.value });
+      showSideReply(r, t0);
+      if (r.ok) { box.classList.add('answered'); return; }
+    } catch (err) {
+      bubble('local', 'Перенести не получилось: ' + err.message);
+    }
+    go.disabled = sel.disabled = false;
+  };
+  row.appendChild(go);
+  box.appendChild(q);
+  box.appendChild(sel);
+  box.appendChild(row);
+  return box;
+}
+
+function addSaveToNote(div, text) {
+  const row = document.createElement('div');
+  row.className = 'btn-row';
+  const b = smallButton('Сохранить в заметку');
+  const requestId = crypto.randomUUID(); // повтор после сбоя связи не создаст вторую заметку
+  b.onclick = async () => {
+    b.disabled = true;
+    const t0 = performance.now();
+    try {
+      const r = await api({ action: 'noteRemember', requestId, text });
+      addNoteExtras(showSideReply(r, t0), r);
+      if (r.ok) { b.textContent = 'Сохранено'; return; }
+    } catch (err) {
+      bubble('local', 'Сохранить не получилось: ' + err.message);
+    }
+    b.disabled = false;
+  };
+  row.appendChild(b);
+  div.appendChild(row);
 }
 
 function nowStamp() {
